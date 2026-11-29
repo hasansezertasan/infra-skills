@@ -1109,9 +1109,7 @@ steps:
     cli:
       - effect: Creates each apply environment (production unless apply_environments names others; or updates it if it exists) restricted to selected branches, deletes every other branch or tag policy, then adds the one policy that allows main. On a rerun the last call reports that the policy already exists, which is harmless.
         run: |
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             gh api -X PUT "repos/$REPO/environments/$APPLY_ENV" --input - <<EOF
           {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
@@ -1128,9 +1126,7 @@ steps:
         run: |
           printf 'Reviewer GitHub login: '; read -r reviewer
           reviewer_id=$(gh api "users/$reviewer" --jq .id)
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             gh api -X PUT "repos/$REPO/environments/$APPLY_ENV" --input - <<EOF
           {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true},
@@ -1169,9 +1165,7 @@ steps:
             cloudresourcemanager.googleapis.com iam.googleapis.com \
             iamcredentials.googleapis.com sts.googleapis.com serviceusage.googleapis.com \
             --project="$PROJECT_ID"
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           ENV_LIST=$(printf "'%s'," $APPLY_ENVS); ENV_LIST="[${ENV_LIST%,}]"
           gcloud iam workload-identity-pools describe "$POOL" --project="$PROJECT_ID" --location=global >/dev/null 2>&1 \
             || gcloud iam workload-identity-pools create "$POOL" \
@@ -1235,9 +1229,7 @@ steps:
           printf 'GCP project ID: '; read -r PROJECT_ID
           REPO_ID=$(gh api "repos/$REPO" -q '.id')
           PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             printf %s "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/gha-$REPO_ID/providers/apply" \
               | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO" --env "$APPLY_ENV"
@@ -1249,9 +1241,7 @@ steps:
           printf 'Plan role ARN: '; read -r plan_role_arn
           printf %s "$plan_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO"
           printf 'Apply role ARN: '; read -r apply_role_arn
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             printf %s "$apply_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO" --env "$APPLY_ENV"
           done
@@ -1263,9 +1253,7 @@ steps:
           printf %s "$plan_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO"
           printf 'Apply access key ID: '; read -r apply_key_id
           printf 'Apply secret access key: '; read -rs apply_secret; printf '\n'
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             printf %s "$apply_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO" --env "$APPLY_ENV"
             printf %s "$apply_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO" --env "$APPLY_ENV"
@@ -1273,9 +1261,7 @@ steps:
           unset plan_secret apply_secret
       - effect: For azurerm, stores the plan identity's three IDs as repository secrets and the separate apply identity's in each apply environment (production unless apply_environments names others; run it after they allow exactly main).
         run: |
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             printf 'Plan %s: ' "$name"; read -r value
             printf %s "$value" | gh secret set "$name" --repo "$REPO"
@@ -1365,9 +1351,7 @@ steps:
           gcloud iam service-accounts get-iam-policy "tf-plan@$PROJECT_ID.iam.gserviceaccount.com" --project="$PROJECT_ID" --format=json 2>/dev/null || echo "no legacy tf-plan account"
       - effect: Prints the branch policies of each apply environment (production unless apply_environments names others), which must allow exactly main.
         run: |
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             echo "$APPLY_ENV:"
             gh api "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" --jq '.branch_policies[].name'
@@ -3545,9 +3529,7 @@ steps:
     cli:
       - effect: Prints the branch policies of each apply environment (production unless apply_environments names others), which must allow exactly main.
         run: |
-          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
-            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
-          done | sort -u)
+          APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             echo "$APPLY_ENV:"
             gh api "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" --jq '.branch_policies[].name'

@@ -303,3 +303,17 @@ class ApplyEnvironmentHelperTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_all_lists_each_object_storage_environment_once(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k != 'APPLY_ENVIRONMENTS'}
+        env.update(INFRA_REFERENCES=str(REFERENCES), BACKEND='object-storage',
+                   ADDITIONAL_PROVIDER_NAMES='["gcp"]',
+                   APPLY_ENVIRONMENTS='{"cloudflare":"shared","github":"shared","gcp":"terraform-gcp"}')
+        result = subprocess.run(['sh', str(self.HELPER), '--all'], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ['shared', 'terraform-gcp'])
+        env.pop('INFRA_REFERENCES')
+        result = subprocess.run(['sh', str(self.HELPER), '--all'], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)

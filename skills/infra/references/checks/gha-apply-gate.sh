@@ -108,15 +108,8 @@ if [ -n "$leaf" ]; then
 elif [ "$no_map" = true ]; then
   environments=production
 else
-  routing=$(sh "$INFRA_REFERENCES/checks/leaf-routing.sh") || exit 2
-  leaves=$(printf '%s' "$routing" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key') || exit 2
-  environments=
-  for each in $leaves; do
-    name=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$each") || exit 2
-    environments="$environments $name"
-  done
-  environments=$(printf '%s\n' $environments | sort -u)
-  [ -n "$environments" ] || { echo 'CANNOT VERIFY: no object-storage leaves to check' >&2; exit 2; }
+  [ -n "${INFRA_REFERENCES:-}" ] || { echo 'CANNOT VERIFY: INFRA_REFERENCES is required' >&2; exit 2; }
+  environments=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all) || exit 2
 fi
 status=0
 for each in $environments; do
