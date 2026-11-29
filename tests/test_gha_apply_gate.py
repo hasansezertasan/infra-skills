@@ -300,10 +300,6 @@ class ApplyEnvironmentHelperTests(unittest.TestCase):
             with self.subTest(leaf=leaf):
                 self.assertEqual(self.run_helper(leaf, '{}').returncode, 2)
 
-
-if __name__ == '__main__':
-    unittest.main()
-
     def test_all_lists_each_object_storage_environment_once(self) -> None:
         env = {k: v for k, v in os.environ.items() if k != 'APPLY_ENVIRONMENTS'}
         env.update(INFRA_REFERENCES=str(REFERENCES), BACKEND='object-storage',
@@ -317,3 +313,26 @@ if __name__ == '__main__':
         result = subprocess.run(['sh', str(self.HELPER), '--all'], env=env,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
+
+    def all_env(self, mapping: str) -> dict[str, str]:
+        env = {k: v for k, v in os.environ.items() if k != 'APPLY_ENVIRONMENTS'}
+        env.update(INFRA_REFERENCES=str(REFERENCES), BACKEND='object-storage',
+                   ADDITIONAL_PROVIDER_NAMES='["gcp"]', APPLY_ENVIRONMENTS=mapping)
+        return env
+
+    def test_all_fails_instead_of_listing_nothing(self) -> None:
+        for mapping in ('[]', '{"githb":"terraform-github"}', '{"github":"bad name"}'):
+            with self.subTest(mapping=mapping):
+                result = subprocess.run(['sh', str(self.HELPER), '--all'], env=self.all_env(mapping),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertEqual(result.stdout, '')
+
+    def test_names_yaml_would_retype_are_rejected(self) -> None:
+        for name in ('001', '3.10', 'true', 'No', 'null'):
+            with self.subTest(name=name):
+                self.assertEqual(self.run_helper('github', json.dumps({'github': name})).returncode, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

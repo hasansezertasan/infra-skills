@@ -48,6 +48,7 @@ class WorkflowSetupTests(unittest.TestCase):
               extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, 'INFRA_REFERENCES': str(REFERENCES) if references else '',
                'BACKEND': 'object-storage', 'ADDITIONAL_PROVIDER_NAMES': '[]',
+               'APPLY_ENVIRONMENTS': '{}',
                'ADDITIONAL_PROVIDER_SECRETS': '[{"name":"aws","credential_secrets":[{"name":"READ_TOKEN","scope":"plan","required":true},{"name":"WRITE_TOKEN","scope":"apply","required":true}]}]',
                **(extra_env or {})}
         return subprocess.run(['sh', str(SCRIPT)], cwd=self.root, env=env,

@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:0a70b6eea076ecdb73e30153c7006a08dca3545981f14d86c557e4a0c89cbdc0",
+  "source_hash": "blake3:471d8a1dd3073d37eb4023f51f7c1e5e9d152084059d1aea78ebe5b4330777fd",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -47,7 +47,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/apply-environment.sh": {
-      "content_hash": "blake3:4df70a535e41a8fc3bf398f5fff2edb64f6e46dec093d4610452231e859e9192",
+      "content_hash": "blake3:558eef2d5587aa827117eb62159004f4aaffc858a266994b861b992d58afcf09",
       "mode": "0644"
     },
     "skills/infra/references/checks/gcp-wif-trust.sh": {
@@ -227,7 +227,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:582b2543fd8669eada9422d468ec3a780868ecac274442dc05b0b3a19d4e3361",
+      "content_hash": "blake3:2b6d083d098c716d3dfefc49d8164f897d6855ebe648f95af8746b8e1743e4c9",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {

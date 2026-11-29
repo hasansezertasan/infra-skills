@@ -16,9 +16,21 @@ if [ "$leaf" = --all ]; then
         jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key') ||
         fail 'cannot read leaf routing'
     [ -n "$leaves" ] || fail 'no object-storage leaves'
+    # A mapped leaf the routing does not declare is a typo, not a choice: fail
+    # rather than let its intended leaf fall back to production unnoticed.
+    unknown=$(printf '%s' "$routing" | jq -r --argjson map "${APPLY_ENVIRONMENTS-{\}}" '
+        (.effective | keys) as $declared
+        | $map | keys[] | select(. as $k | $declared | index($k) | not)') 2>/dev/null ||
+        fail 'apply_environments must map leaf slugs to environment names'
+    [ -z "$unknown" ] || fail "apply_environments names undeclared leaves: $(echo $unknown)"
+    # Collect before sorting: a pipeline would return sort's status and hide a
+    # failed lookup behind an empty or partial list.
+    list=''
     for each in $leaves; do
-        sh "$0" "$each" || exit 2
-    done | sort -u
+        name=$(sh "$0" "$each") || exit 2
+        list="$list $name"
+    done
+    printf '%s\n' $list | sort -u
     exit 0
 fi
 case "$leaf" in ''|*[!a-z0-9-]*) fail 'a declared leaf slug is required' ;; esac
@@ -27,6 +39,10 @@ printf '%s' "$environments" | jq -e '
     type == "object" and
     all(to_entries[];
       (.key | test("^[a-z0-9-]+$")) and
-      (.value | type == "string" and test("^[A-Za-z0-9._-]{1,255}$")))
+      (.value | type == "string" and test("^[A-Za-z0-9._-]{1,255}$")
+        # YAML would retype these unquoted in `environment:`, so the job would
+        # run somewhere else: a number, or a 1.1 boolean or null.
+        and (test("^[0-9._+-]+$") | not)
+        and (test("^(true|false|yes|no|on|off|y|n|null)$"; "i") | not)))
   ' >/dev/null 2>&1 || fail 'apply_environments must map leaf slugs to environment names'
 printf '%s' "$environments" | jq -r --arg leaf "$leaf" '.[$leaf] // "production"'

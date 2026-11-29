@@ -1166,7 +1166,7 @@ steps:
             iamcredentials.googleapis.com sts.googleapis.com serviceusage.googleapis.com \
             --project="$PROJECT_ID"
           APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
-          ENV_LIST=$(printf "'%s'," $APPLY_ENVS); ENV_LIST="[${ENV_LIST%,}]"
+          ENV_LIST=$(printf "'%s'," ${APPLY_ENVS:?apply environments not resolved}) && ENV_LIST="[${ENV_LIST%,}]"
           gcloud iam workload-identity-pools describe "$POOL" --project="$PROJECT_ID" --location=global >/dev/null 2>&1 \
             || gcloud iam workload-identity-pools create "$POOL" \
               --project="$PROJECT_ID" --location=global --display-name="GitHub Actions ($POOL)"
@@ -1179,7 +1179,7 @@ steps:
             --issuer-uri="https://token.actions.githubusercontent.com" \
             --no-disabled \
             --attribute-mapping="$MAPPING_APPLY" \
-            --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '$REPO/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment in $ENV_LIST"
+            --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '$REPO/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment in ${ENV_LIST:?apply environments not resolved}"
           if gcloud iam workload-identity-pools providers describe plan --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" >/dev/null 2>&1; then verb=update-oidc; else verb=create-oidc; fi
           gcloud iam workload-identity-pools providers "$verb" plan \
             --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" \
@@ -1232,9 +1232,9 @@ steps:
           APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
             printf %s "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/gha-$REPO_ID/providers/apply" \
-              | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO" --env "$APPLY_ENV"
+              | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
             printf %s "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
-              | gh secret set GCP_SERVICE_ACCOUNT --repo "$REPO" --env "$APPLY_ENV"
+              | gh secret set GCP_SERVICE_ACCOUNT --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           done
       - effect: For s3, stores the plan role ARN as a repository secret and the apply role ARN in each apply environment (production unless apply_environments names others; run it after they allow exactly main).
         run: |
@@ -1243,7 +1243,7 @@ steps:
           printf 'Apply role ARN: '; read -r apply_role_arn
           APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
-            printf %s "$apply_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO" --env "$APPLY_ENV"
+            printf %s "$apply_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           done
       - effect: For s3 with state_endpoint (Cloudflare R2, MinIO), which have no OIDC, stores a read-only plan key at repository scope and a separate read-write apply key in each apply environment (production unless apply_environments names others; run it after they allow exactly main). Mint both keys scoped to the state bucket only. The secret is read from a hidden prompt and never shown to the agent.
         run: |
@@ -1255,8 +1255,8 @@ steps:
           printf 'Apply secret access key: '; read -rs apply_secret; printf '\n'
           APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
           for APPLY_ENV in $APPLY_ENVS; do
-            printf %s "$apply_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO" --env "$APPLY_ENV"
-            printf %s "$apply_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO" --env "$APPLY_ENV"
+            printf %s "$apply_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
+            printf %s "$apply_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           done
           unset plan_secret apply_secret
       - effect: For azurerm, stores the plan identity's three IDs as repository secrets and the separate apply identity's in each apply environment (production unless apply_environments names others; run it after they allow exactly main).
@@ -1267,7 +1267,7 @@ steps:
             printf %s "$value" | gh secret set "$name" --repo "$REPO"
             printf 'Apply %s: ' "$name"; read -r value
             for APPLY_ENV in $APPLY_ENVS; do
-              printf %s "$value" | gh secret set "$name" --repo "$REPO" --env "$APPLY_ENV"
+              printf %s "$value" | gh secret set "$name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
             done
           done
     run: |
@@ -1499,7 +1499,7 @@ steps:
       - effect: Stores the apply token as CLOUDFLARE_API_TOKEN in the cloudflare leaf's apply environment only (production unless apply_environments names another). The value comes from a hidden prompt, so run it in your own terminal.
         run: |
           APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare)
-          gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO" --env "$APPLY_ENV"
+          gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
       - effect: Deletes any repository-level CLOUDFLARE_API_TOKEN left over from an earlier setup. It prints an error and changes nothing if there is none.
         run: |
           gh secret delete CLOUDFLARE_API_TOKEN --repo "$REPO"
@@ -1590,11 +1590,11 @@ steps:
         run: |
           APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" github)
           printf 'Apply App ID: '; read -r app_id
-          printf %s "$app_id" | gh secret set GH_APP_ID --repo "$REPO" --env "$APPLY_ENV"
+          printf %s "$app_id" | gh secret set GH_APP_ID --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           printf 'Apply App installation ID: '; read -r installation_id
-          printf %s "$installation_id" | gh secret set GH_APP_INSTALLATION_ID --repo "$REPO" --env "$APPLY_ENV"
+          printf %s "$installation_id" | gh secret set GH_APP_INSTALLATION_ID --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           printf 'Absolute path to the apply App private key (.pem): '; read -r pem_file
-          gh secret set GH_APP_PEM --repo "$REPO" --env "$APPLY_ENV" < "$pem_file"
+          gh secret set GH_APP_PEM --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}" < "$pem_file"
       - effect: Deletes any repository-level copy of the apply App's secrets. It prints an error for each name that is not there and changes nothing.
         run: |
           for name in GH_APP_ID GH_APP_INSTALLATION_ID GH_APP_PEM; do
@@ -3614,7 +3614,7 @@ steps:
         run: |
           APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$NEW_PROVIDER")
           printf 'Apply secret name: '; read -r name
-          gh secret set "$name" --repo "$REPO" --env "$APPLY_ENV"
+          gh secret set "$name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
       - effect: Deletes a repository-level copy of one apply secret. Run it once for each apply entry; it prints an error and changes nothing if there is no copy.
         run: |
           printf 'Apply secret name: '; read -r name
