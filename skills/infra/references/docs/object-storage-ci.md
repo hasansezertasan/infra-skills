@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:231207114c9af8d584c11b591b5c1add34ca44b8c0666e0773888c5d93592be2
-Source-Hash: blake3:2867ce79d16ffea7928e5a518e265ab2276e1b6d97134070af9b0b003a7931ce
+Content-Hash: blake3:a19879e43b6eb8db21d3cbedb1299408a4276c22733d572809dc1976f5397058
+Source-Hash: blake3:8488c15e031b8c21cc99031a6c00b96815234c9a28dc7e9bfe331092f6ee8ead
 Schema-Version: v1
 -->
 
@@ -145,6 +145,28 @@ Where they are not, pick one of these human gates and lock it as an `Apply gate`
 The `gha-environments` check (`checks/gha-apply-gate.sh`) verifies the main-only branch
 policy, then either live required reviewers or, where GitHub cannot offer them, the locked
 decision.
+
+### One environment per leaf
+
+By default every `apply-<leaf>` job runs in `production`, which holds every apply
+credential. A repository can instead give each leaf its own environment, so an
+environment holds only that leaf's write secret and an OIDC/WIF condition can bind to the
+environment name. Record the map in the README Config block; a leaf it does not list
+keeps `production`:
+
+```yaml
+apply_environments:
+  cloudflare: terraform-cloudflare
+  github: terraform-github
+  gcp: terraform-gcp
+```
+
+Export it as `APPLY_ENVIRONMENTS` (compact JSON) and name the same environment on each
+`apply-<leaf>` job (`environment: terraform-cloudflare`). Every environment in the map
+needs the same main-only branch policy and the same gate as `production`; the
+`gha-environments` check verifies each one, `gha-workflows` requires the mapped name on
+each job, and each leaf's apply secrets belong in its own environment. A WIF/OIDC apply
+condition must admit every environment in use, or be split per leaf.
 
 ## Apply state guard and timeouts
 

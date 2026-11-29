@@ -139,6 +139,28 @@ The `gha-environments` check (`checks/gha-apply-gate.sh`) verifies the main-only
 policy, then either live required reviewers or, where GitHub cannot offer them, the locked
 decision.
 
+### One environment per leaf
+
+By default every `apply-<leaf>` job runs in `production`, which holds every apply
+credential. A repository can instead give each leaf its own environment, so an
+environment holds only that leaf's write secret and an OIDC/WIF condition can bind to the
+environment name. Record the map in the README Config block; a leaf it does not list
+keeps `production`:
+
+```yaml
+apply_environments:
+  cloudflare: terraform-cloudflare
+  github: terraform-github
+  gcp: terraform-gcp
+```
+
+Export it as `APPLY_ENVIRONMENTS` (compact JSON) and name the same environment on each
+`apply-<leaf>` job (`environment: terraform-cloudflare`). Every environment in the map
+needs the same main-only branch policy and the same gate as `production`; the
+`gha-environments` check verifies each one, `gha-workflows` requires the mapped name on
+each job, and each leaf's apply secrets belong in its own environment. A WIF/OIDC apply
+condition must admit every environment in use, or be split per leaf.
+
 ## Apply state guard and timeouts
 
 The apply template reads `terraform state list` after initialization and refuses empty state or any read error before applying, unless first creation is explicitly authorized.

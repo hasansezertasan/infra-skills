@@ -5,6 +5,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -31,6 +32,7 @@ class CredentialTierTests(unittest.TestCase):
             (root / 'bin').mkdir()
             (root / 'checks').mkdir()
             (root / 'checks/gha-apply-gate.sh').write_text(f'exit {gate_status}\n')
+            shutil.copy(REFERENCES / 'checks/apply-environment.sh', root / 'checks')
             stub = root / 'bin/gh'
             stub.write_text('#!/bin/sh\ncase "$*" in\n'
                             '  *"organization-secrets"*) printf "%s\\n" "$ORG_NAMES"; exit "$ORG_STATUS" ;;\n'
@@ -48,7 +50,7 @@ class CredentialTierTests(unittest.TestCase):
                                        'INFRA_REFERENCES': str(root), 'REPO': 'owner/repo',
                                        'REPO_NAMES': '\n'.join(repo_names), 'ENV_NAMES': '\n'.join(env_names),
                                        'ORG_NAMES': '\n'.join(org_names or []), 'ORG_STATUS': str(org_status),
-                                       'OWNER_TYPE': owner_type,
+                                       'OWNER_TYPE': owner_type, 'NEW_PROVIDER': 'aws',
                                        'REPO_STATUS': str(repo_status), 'ENV_STATUS': str(env_status),
                                        'NEW_PROVIDER_SECRETS': json.dumps(inventory or []),
                                        'NEW_PROVIDER_CREDENTIALS_VERIFIED_AT': datetime.datetime.now(

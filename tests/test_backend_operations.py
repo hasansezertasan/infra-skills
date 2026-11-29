@@ -158,7 +158,9 @@ class BackendOperationTests(unittest.TestCase):
 
         manifest = self.manifest.read_text(encoding='utf-8')
         self.assertIn('docs: docs/object-storage-ci.md#gcp-workload-identity-federation', manifest)
-        self.assertIn('--env production', manifest)
+        # Apply secrets go to each leaf's apply environment, not a hard-coded `production`.
+        self.assertIn('--env "$APPLY_ENV"', manifest)
+        self.assertIn('checks/apply-environment.sh', manifest)
 
         gcp_doc = (self.root / '.ai-rulez/skills/infra/references/gcp.md').read_text(encoding='utf-8')
         self.assertIn('docs/object-storage-ci.md#gcp-workload-identity-federation', gcp_doc)

@@ -1101,35 +1101,47 @@ steps:
     tri_state: true   # exit 2 = could not verify; see protocol.md
     title: Configure GitHub Environments for apply approval
     why: >-
-      The production environment holds the apply credentials. A main-only branch policy
+      An apply environment holds the apply credentials (`production` unless the README's
+      `apply_environments` names another environment for the leaf). A main-only branch policy
       stops other branches from using it; reviewers or a recorded gate supply the human
       approval HCP's confirm button gave.
-    check_summary: A "production" environment exists whose deployment branch policy allows exactly main, with required reviewers or a locked "Apply gate" decision.
+    check_summary: Every apply environment the object-storage leaves use ("production" unless apply_environments names another) exists with a deployment branch policy that allows exactly main, with required reviewers or a locked "Apply gate" decision.
     cli:
-      - effect: Creates the production environment (or updates it if it exists) restricted to selected branches, deletes every other branch or tag policy, then adds the one policy that allows main. On a rerun the last call reports that the policy already exists, which is harmless.
+      - effect: Creates each apply environment (production unless apply_environments names others; or updates it if it exists) restricted to selected branches, deletes every other branch or tag policy, then adds the one policy that allows main. On a rerun the last call reports that the policy already exists, which is harmless.
         run: |
-          gh api -X PUT "repos/$REPO/environments/production" --input - <<EOF
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            gh api -X PUT "repos/$REPO/environments/$APPLY_ENV" --input - <<EOF
           {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
           EOF
-          stale_ids=$(gh api --paginate "repos/$REPO/environments/production/deployment-branch-policies" \
-            --jq '.branch_policies[] | select(.name != "main" or .type != "branch") | .id')
-          for policy_id in $stale_ids; do
-            gh api -X DELETE "repos/$REPO/environments/production/deployment-branch-policies/$policy_id"
+            stale_ids=$(gh api --paginate "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" \
+              --jq '.branch_policies[] | select(.name != "main" or .type != "branch") | .id')
+            for policy_id in $stale_ids; do
+              gh api -X DELETE "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies/$policy_id"
+            done
+            gh api -X POST "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" \
+              -f name=main -f type=branch
           done
-          gh api -X POST "repos/$REPO/environments/production/deployment-branch-policies" \
-            -f name=main -f type=branch
-      - effect: Only where GitHub offers required reviewers (public repos, or GitHub Enterprise for private ones; Free, Pro and Team reject it with a 422). Sets one user as the required reviewer and keeps the main-only branch policy.
+      - effect: Only where GitHub offers required reviewers (public repos, or GitHub Enterprise for private ones; Free, Pro and Team reject it with a 422). Sets one user as the required reviewer on each apply environment and keeps the main-only branch policy.
         run: |
           printf 'Reviewer GitHub login: '; read -r reviewer
           reviewer_id=$(gh api "users/$reviewer" --jq .id)
-          gh api -X PUT "repos/$REPO/environments/production" --input - <<EOF
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            gh api -X PUT "repos/$REPO/environments/$APPLY_ENV" --input - <<EOF
           {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true},
            "reviewers":[{"type":"User","id":$reviewer_id}]}
           EOF
+          done
     run: |
       Without required reviewers, lock an "Apply gate" row in the README Decisions table whose
       choice is "merge-approval" or "dispatch" (docs/object-storage-ci.md#github-environments).
-      The terraform-apply workflow references the production environment.
+      The terraform-apply workflow references each leaf's apply environment (`production`
+      unless `apply_environments` names another; docs/object-storage-ci.md#one-environment-per-leaf).
     check: sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh"
     produces: main-only GitHub Environment with reviewers or a recorded apply gate
     docs: docs/object-storage-ci.md#github-environments
@@ -1144,9 +1156,9 @@ steps:
     when: '[ "$HAS_OBJECT_STORAGE" = "true" ]'
     title: Configure cloud identity for backend state access
     why: GitHub Actions needs to authenticate to the state backend; the agent cannot create cloud-side federation or install secrets.
-    check_summary: The plan identity's secrets exist at repository scope and the apply identity's in the production environment, for the configured state backend; the check lists names only, so it cannot prove the IAM behind them.
+    check_summary: The plan identity's secrets exist at repository scope and the apply identity's in every apply environment the object-storage leaves use (production unless apply_environments names others), for the configured state backend; the check lists names only, so it cannot prove the IAM behind them.
     cli:
-      - effect: For gcs, creates a dedicated Workload Identity pool for this repository, named gha- plus its numeric repository ID so a project shared with another repository never reuses its pool or accounts, with a plan provider and an apply provider that pin the immutable repository and owner IDs, the workflow file and, for apply, the main branch and the production environment, plus the tf-plan and tf-apply service accounts; tf-apply admits only production-environment identities and tf-plan admits this repository's identities (the documented binding, which apply tokens also match). An existing pool or service account is kept and an existing provider is updated to the current conditions, so it is safe to rerun, including after a repository rename. Run it in your own terminal with your gcloud login.
+      - effect: For gcs, creates a dedicated Workload Identity pool for this repository, named gha- plus its numeric repository ID so a project shared with another repository never reuses its pool or accounts, with a plan provider and an apply provider that pin the immutable repository and owner IDs, the workflow file and, for apply, the main branch and the apply environments (production unless apply_environments names others), plus the tf-plan and tf-apply service accounts; tf-apply admits only identities from those environments and tf-plan admits this repository's identities (the documented binding, which apply tokens also match). An existing pool or service account is kept and an existing provider is updated to the current conditions, so it is safe to rerun, including after a repository rename. Run it in your own terminal with your gcloud login.
         run: |
           printf 'GCP project ID: '; read -r PROJECT_ID
           REPO_ID=$(gh api "repos/$REPO" -q '.id')
@@ -1157,6 +1169,10 @@ steps:
             cloudresourcemanager.googleapis.com iam.googleapis.com \
             iamcredentials.googleapis.com sts.googleapis.com serviceusage.googleapis.com \
             --project="$PROJECT_ID"
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          ENV_LIST=$(printf "'%s'," $APPLY_ENVS); ENV_LIST="[${ENV_LIST%,}]"
           gcloud iam workload-identity-pools describe "$POOL" --project="$PROJECT_ID" --location=global >/dev/null 2>&1 \
             || gcloud iam workload-identity-pools create "$POOL" \
               --project="$PROJECT_ID" --location=global --display-name="GitHub Actions ($POOL)"
@@ -1169,7 +1185,7 @@ steps:
             --issuer-uri="https://token.actions.githubusercontent.com" \
             --no-disabled \
             --attribute-mapping="$MAPPING_APPLY" \
-            --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '$REPO/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment == 'production'"
+            --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '$REPO/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment in $ENV_LIST"
           if gcloud iam workload-identity-pools providers describe plan --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" >/dev/null 2>&1; then verb=update-oidc; else verb=create-oidc; fi
           gcloud iam workload-identity-pools providers "$verb" plan \
             --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" \
@@ -1181,9 +1197,11 @@ steps:
             || gcloud iam service-accounts create "tf-apply-$REPO_ID" --project="$PROJECT_ID" --display-name="Terraform Apply"
           gcloud iam service-accounts describe "tf-plan-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" --project="$PROJECT_ID" >/dev/null 2>&1 \
             || gcloud iam service-accounts create "tf-plan-$REPO_ID" --project="$PROJECT_ID" --display-name="Terraform Plan"
-          gcloud iam service-accounts add-iam-policy-binding "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
-            --project="$PROJECT_ID" --role=roles/iam.workloadIdentityUser \
-            --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/production"
+          for APPLY_ENV in $APPLY_ENVS; do
+            gcloud iam service-accounts add-iam-policy-binding "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
+              --project="$PROJECT_ID" --role=roles/iam.workloadIdentityUser \
+              --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/$APPLY_ENV"
+          done
           gcloud iam service-accounts add-iam-policy-binding "tf-plan-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
             --project="$PROJECT_ID" --role=roles/iam.workloadIdentityUser \
             --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository_id/$REPO_ID"
@@ -1212,39 +1230,59 @@ steps:
             | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO"
           printf %s "tf-plan-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
             | gh secret set GCP_SERVICE_ACCOUNT --repo "$REPO"
-      - effect: For gcs, stores the apply identity's two public coordinates in the production environment. Run it after gha-environments, which this step follows, has restricted the production environment to main.
+      - effect: For gcs, stores the apply identity's two public coordinates in each apply environment (production unless apply_environments names others). Run it after gha-environments, which this step follows, has restricted them to main.
         run: |
           printf 'GCP project ID: '; read -r PROJECT_ID
           REPO_ID=$(gh api "repos/$REPO" -q '.id')
           PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
-          printf %s "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/gha-$REPO_ID/providers/apply" \
-            | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO" --env production
-          printf %s "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
-            | gh secret set GCP_SERVICE_ACCOUNT --repo "$REPO" --env production
-      - effect: For s3, stores the plan role ARN as a repository secret and the apply role ARN in the production environment (run it after that environment allows exactly main).
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            printf %s "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/gha-$REPO_ID/providers/apply" \
+              | gh secret set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPO" --env "$APPLY_ENV"
+            printf %s "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" \
+              | gh secret set GCP_SERVICE_ACCOUNT --repo "$REPO" --env "$APPLY_ENV"
+          done
+      - effect: For s3, stores the plan role ARN as a repository secret and the apply role ARN in each apply environment (production unless apply_environments names others; run it after they allow exactly main).
         run: |
           printf 'Plan role ARN: '; read -r plan_role_arn
           printf %s "$plan_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO"
           printf 'Apply role ARN: '; read -r apply_role_arn
-          printf %s "$apply_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO" --env production
-      - effect: For s3 with state_endpoint (Cloudflare R2, MinIO), which have no OIDC, stores a read-only plan key at repository scope and a separate read-write apply key in the production environment (run it after that environment allows exactly main). Mint both keys scoped to the state bucket only. The secret is read from a hidden prompt and never shown to the agent.
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            printf %s "$apply_role_arn" | gh secret set AWS_ROLE_ARN --repo "$REPO" --env "$APPLY_ENV"
+          done
+      - effect: For s3 with state_endpoint (Cloudflare R2, MinIO), which have no OIDC, stores a read-only plan key at repository scope and a separate read-write apply key in each apply environment (production unless apply_environments names others; run it after they allow exactly main). Mint both keys scoped to the state bucket only. The secret is read from a hidden prompt and never shown to the agent.
         run: |
           printf 'Plan access key ID: '; read -r plan_key_id
           printf %s "$plan_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO"
           printf 'Plan secret access key: '; read -rs plan_secret; printf '\n'
           printf %s "$plan_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO"
           printf 'Apply access key ID: '; read -r apply_key_id
-          printf %s "$apply_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO" --env production
           printf 'Apply secret access key: '; read -rs apply_secret; printf '\n'
-          printf %s "$apply_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO" --env production
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            printf %s "$apply_key_id" | gh secret set STATE_ACCESS_KEY_ID --repo "$REPO" --env "$APPLY_ENV"
+            printf %s "$apply_secret" | gh secret set STATE_SECRET_ACCESS_KEY --repo "$REPO" --env "$APPLY_ENV"
+          done
           unset plan_secret apply_secret
-      - effect: For azurerm, stores the plan identity's three IDs as repository secrets and the separate apply identity's in the production environment (run it after that environment allows exactly main).
+      - effect: For azurerm, stores the plan identity's three IDs as repository secrets and the separate apply identity's in each apply environment (production unless apply_environments names others; run it after they allow exactly main).
         run: |
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
           for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
             printf 'Plan %s: ' "$name"; read -r value
             printf %s "$value" | gh secret set "$name" --repo "$REPO"
             printf 'Apply %s: ' "$name"; read -r value
-            printf %s "$value" | gh secret set "$name" --repo "$REPO" --env production
+            for APPLY_ENV in $APPLY_ENVS; do
+              printf %s "$value" | gh secret set "$name" --repo "$REPO" --env "$APPLY_ENV"
+            done
           done
     run: |
       With state_endpoint set, the human mints two bucket-scoped keys in the store's dashboard
@@ -1265,35 +1303,42 @@ steps:
     check: |
       # Verify secrets exist in the repo (exact name match)
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 1
-      env_secrets=$(gh secret list --repo "$REPO" --env production --json name -q '.[].name' 2>/dev/null) || exit 1
+      # The apply identity must exist in the environment of every object-storage leaf.
+      leaves=$(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key') || exit 2
+      apply_envs=$(for leaf in $leaves; do sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf" || exit 2; done | sort -u)
+      [ -n "$apply_envs" ] || exit 2
       case "$STATE_BACKEND" in
         gcs)
           printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_WORKLOAD_IDENTITY_PROVIDER" || exit 1
           printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_SERVICE_ACCOUNT" || exit 1
-          env_secrets=$(gh secret list --repo "$REPO" --env production --json name -q '.[].name' 2>/dev/null) || exit 1
-          printf '%s\n' "$env_secrets" | grep -Fxq "GCP_WORKLOAD_IDENTITY_PROVIDER" || exit 1
-          printf '%s\n' "$env_secrets" | grep -Fxq "GCP_SERVICE_ACCOUNT" || exit 1
           ;;
         s3)
           if [ -n "$STATE_ENDPOINT" ]; then
             for name in STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY; do
               printf '%s\n' "$repo_secrets" | grep -Fxq "$name" || exit 1
-              printf '%s\n' "$env_secrets" | grep -Fxq "$name" || exit 1
             done
           else
             printf '%s\n' "$repo_secrets" | grep -Fxq "AWS_ROLE_ARN" || exit 1
-            printf '%s\n' "$env_secrets" | grep -Fxq "AWS_ROLE_ARN" || exit 1
           fi
           ;;
         azurerm)
           printf '%s\n' "$repo_secrets" | grep -Fxq "AZURE_CLIENT_ID" || exit 1
           printf '%s\n' "$repo_secrets" | grep -Fxq "AZURE_TENANT_ID" || exit 1
           printf '%s\n' "$repo_secrets" | grep -Fxq "AZURE_SUBSCRIPTION_ID" || exit 1
-          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
-            printf '%s\n' "$env_secrets" | grep -Fxq "$name" || exit 1
-          done
           ;;
       esac
+      for apply_env in $apply_envs; do
+        env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 1
+        case "$STATE_BACKEND" in
+          gcs) names='GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT' ;;
+          s3) if [ -n "$STATE_ENDPOINT" ]; then names='STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY'; else names=AWS_ROLE_ARN; fi ;;
+          azurerm) names='AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID' ;;
+          *) names= ;;
+        esac
+        for name in $names; do
+          printf '%s\n' "$env_secrets" | grep -Fxq "$name" || exit 1
+        done
+      done
     produces: Cloud identity federation and GitHub secrets for backend access
     docs: docs/object-storage-ci.md#gcp-workload-identity-federation
 
@@ -1311,16 +1356,22 @@ steps:
       - effect: For gcs, prints who holds which role on the state bucket, to confirm tf-plan holds only objectViewer and that no unexpected principal can write.
         run: |
           gcloud storage buckets get-iam-policy "gs://$STATE_BUCKET" --format=json
-      - effect: For gcs, prints the principals allowed to impersonate each service account, to confirm tf-apply admits only production-environment identities and tf-plan only this repository's identities.
+      - effect: For gcs, prints the principals allowed to impersonate each service account, to confirm tf-apply admits only identities from the apply environments (production unless apply_environments names others) and tf-plan only this repository's identities.
         run: |
           printf 'GCP project ID: '; read -r PROJECT_ID
           REPO_ID=$(gh api "repos/$REPO" -q '.id')
           gcloud iam service-accounts get-iam-policy "tf-plan-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" --project="$PROJECT_ID" --format=json
           gcloud iam service-accounts get-iam-policy "tf-apply-$REPO_ID@$PROJECT_ID.iam.gserviceaccount.com" --project="$PROJECT_ID" --format=json
           gcloud iam service-accounts get-iam-policy "tf-plan@$PROJECT_ID.iam.gserviceaccount.com" --project="$PROJECT_ID" --format=json 2>/dev/null || echo "no legacy tf-plan account"
-      - effect: Prints the branch policies of the production environment, which must allow exactly main.
+      - effect: Prints the branch policies of each apply environment (production unless apply_environments names others), which must allow exactly main.
         run: |
-          gh api "repos/$REPO/environments/production/deployment-branch-policies" --jq '.branch_policies[].name'
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            echo "$APPLY_ENV:"
+            gh api "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" --jq '.branch_policies[].name'
+          done
       - effect: For gcs, checks that the state object exists under the state prefix.
         run: |
           gcloud storage ls "gs://$STATE_BUCKET/$STATE_PREFIX/"
@@ -1371,7 +1422,7 @@ steps:
 
       Create .github/workflows/terraform-apply.yml:
         - Triggers on every main push without path filters and workflow_dispatch; omit push for a locked dispatch gate
-        - Uses the protected production environment and serializes workflow runs by ref
+        - Uses each leaf's protected apply environment (`production` unless apply_environments names another) and serializes workflow runs by ref
         - Backend-only routing selects every object-storage leaf on every run; never use leaf-change conditions for apply
         - Refuses non-main refs and stale commits immediately before each apply
         - Retry by dispatching on main; commit both workflows before rechecking
@@ -1432,7 +1483,7 @@ steps:
     when: '[ "$CLOUDFLARE_BACKEND" = "object-storage" ]'
     title: Mint Cloudflare token and add as GitHub Actions secret
     why: The Terraform workflow authenticates to Cloudflare with this token.
-    check_summary: The production main-only gate holds, CLOUDFLARE_API_TOKEN_READ is a repository secret, and CLOUDFLARE_API_TOKEN exists only in the production environment (not at repository or organization scope).
+    check_summary: The cloudflare leaf's apply environment (production unless apply_environments names another) has the main-only gate, CLOUDFLARE_API_TOKEN_READ is a repository secret, and CLOUDFLARE_API_TOKEN exists only in that environment (not at repository or organization scope).
     ui:
       - form: Create the read-only plan token (the value is shown once, so keep the page open until it is stored)
         url: https://dash.cloudflare.com/profile/api-tokens
@@ -1461,16 +1512,18 @@ steps:
       - effect: Stores the plan token as the repository secret CLOUDFLARE_API_TOKEN_READ. The value comes from a hidden prompt, so run it in your own terminal.
         run: |
           gh secret set CLOUDFLARE_API_TOKEN_READ --repo "$REPO"
-      - effect: Stores the apply token as CLOUDFLARE_API_TOKEN in the production environment only. The value comes from a hidden prompt, so run it in your own terminal.
+      - effect: Stores the apply token as CLOUDFLARE_API_TOKEN in the cloudflare leaf's apply environment only (production unless apply_environments names another). The value comes from a hidden prompt, so run it in your own terminal.
         run: |
-          gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO" --env production
+          APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare)
+          gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO" --env "$APPLY_ENV"
       - effect: Deletes any repository-level CLOUDFLARE_API_TOKEN left over from an earlier setup. It prints an error and changes nothing if there is none.
         run: |
           gh secret delete CLOUDFLARE_API_TOKEN --repo "$REPO"
     check: |
-      sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" || exit $?
+      sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" cloudflare || exit $?
+      apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare) || exit 2
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
-      env_secrets=$(gh secret list --repo "$REPO" --env production --json name -q '.[].name' 2>/dev/null) || exit 2
+      env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
       case "$owner_type" in
         Organization) org_secrets=$(gh api --paginate "repos/$REPO/actions/organization-secrets" --jq '.secrets[].name' 2>/dev/null) || exit 2 ;;
@@ -1481,7 +1534,7 @@ steps:
       if printf '%s\n' "$repo_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN; then exit 1; fi
       if printf '%s\n' "$org_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN; then exit 1; fi
       printf '%s\n' "$env_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN
-    produces: read-only repository token and production-only edit token
+    produces: read-only repository token and apply-environment-only edit token
     docs: cloudflare.md
 
   # ── Phase 3 — GitHub App credentials (backend: object-storage) ──────────
@@ -1495,7 +1548,7 @@ steps:
     when: '[ "$GITHUB_BACKEND" = "object-storage" ]'
     title: Configure GitHub App credentials in GitHub Actions secrets
     why: The Terraform workflow authenticates to GitHub with these App credentials.
-    check_summary: 'Both Apps'' secrets exist by name: the plan App''s three at repository scope and the apply App''s three only in the production environment (not at repository or organization scope).'
+    check_summary: 'Both Apps'' secrets exist by name: the plan App''s three at repository scope and the apply App''s three only in the github leaf''s apply environment (production unless apply_environments names another; not at repository or organization scope).'
     ui:
       - form: Create the read-only plan App, generate its key and install it (the .pem downloads once, so keep it private)
         url: https://github.com/organizations/$GITHUB_ORG/settings/apps/new
@@ -1549,14 +1602,15 @@ steps:
           printf %s "$installation_id" | gh secret set GH_APP_READ_INSTALLATION_ID --repo "$REPO"
           printf 'Absolute path to the plan App private key (.pem): '; read -r pem_file
           gh secret set GH_APP_READ_PEM --repo "$REPO" < "$pem_file"
-      - effect: Stores the apply App's three credentials in the production environment only. Run it after the main-only production gate holds, in your own terminal.
+      - effect: Stores the apply App's three credentials in the github leaf's apply environment only (production unless apply_environments names another). Run it after that environment's main-only gate holds, in your own terminal.
         run: |
+          APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" github)
           printf 'Apply App ID: '; read -r app_id
-          printf %s "$app_id" | gh secret set GH_APP_ID --repo "$REPO" --env production
+          printf %s "$app_id" | gh secret set GH_APP_ID --repo "$REPO" --env "$APPLY_ENV"
           printf 'Apply App installation ID: '; read -r installation_id
-          printf %s "$installation_id" | gh secret set GH_APP_INSTALLATION_ID --repo "$REPO" --env production
+          printf %s "$installation_id" | gh secret set GH_APP_INSTALLATION_ID --repo "$REPO" --env "$APPLY_ENV"
           printf 'Absolute path to the apply App private key (.pem): '; read -r pem_file
-          gh secret set GH_APP_PEM --repo "$REPO" --env production < "$pem_file"
+          gh secret set GH_APP_PEM --repo "$REPO" --env "$APPLY_ENV" < "$pem_file"
       - effect: Deletes any repository-level copy of the apply App's secrets. It prints an error for each name that is not there and changes nothing.
         run: |
           for name in GH_APP_ID GH_APP_INSTALLATION_ID GH_APP_PEM; do
@@ -1572,9 +1626,10 @@ steps:
       committed manifests as github_apps.plan_manifest_blob and apply_manifest_blob. Re-review
       after any secret update or live permission change; a manifest change invalidates the review.
     check: |
-      sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" || exit $?
+      sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" github || exit $?
+      apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" github) || exit 2
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
-      env_secrets=$(gh secret list --repo "$REPO" --env production --json name -q '.[].name' 2>/dev/null) || exit 2
+      env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
       case "$owner_type" in
         Organization) org_secrets=$(gh api --paginate "repos/$REPO/actions/organization-secrets" --jq '.secrets[].name' 2>/dev/null) || exit 2 ;;
@@ -2626,7 +2681,7 @@ steps:
          Add an `additional_providers` entry to README.md with its
          lowercase name, provider mise tools (or `[]`), and `credential_secrets` list
          with `name`, `required`, and `scope` (plan or apply) for every GitHub Actions secret.
-         Plan names are read-only repository secrets; apply names are distinct and production-only.
+         Plan names are read-only repository secrets; apply names are distinct and exist only in the leaf's apply environment (production unless apply_environments names another).
          Set `mise_config_blob: ""` and `mise_lock_blob: ""`.
          Set `credentials_verified_at: ""` until the secret handoff is complete.
       4. Reply `done`:
@@ -3007,8 +3062,9 @@ steps:
       grep -q "terraform/$NEW_PROVIDER" .github/workflows/terraform-plan.yml || exit 1
       grep -q "terraform/$NEW_PROVIDER" .github/workflows/terraform-apply.yml || exit 1
       # Environment protection verified by gha-environments (phase 1): a main-only
-      # production environment with reviewers or a recorded apply gate. New provider jobs
-      # should copy the environment: production setting from apply-cloudflare/apply-github.
+      # apply environment with reviewers or a recorded apply gate. New provider jobs
+      # copy the environment setting from apply-cloudflare/apply-github, or use the leaf's
+      # apply_environments entry when the README names one.
     produces: GitHub Actions workflows updated for new provider
     docs: docs/object-storage-ci.md#github-actions
 
@@ -3270,7 +3326,7 @@ steps:
     run: |
       Provision the new provider execution first using object-storage.md, without storing
       provider credentials. The plan job must reject forks at job scope, and the apply
-      job must use the production environment gated by gha-environments.
+      job must use the leaf's apply environment (production unless apply_environments names another), gated by gha-environments.
       Never use pull_request_target to execute changed Terraform. Commit the workflows.
     tri_state: true
     check: sh "$INFRA_REFERENCES/checks/gha-provider-safety.sh"
@@ -3487,9 +3543,15 @@ steps:
     why: A workspace subject check does not verify the runner's cloud IAM binding.
     check_summary: Nothing is checked; the review is ephemeral, so repeat it on every resume rather than assume the IAM is unchanged.
     cli:
-      - effect: Prints the branch policies of the production environment, which must allow exactly main.
+      - effect: Prints the branch policies of each apply environment (production unless apply_environments names others), which must allow exactly main.
         run: |
-          gh api "repos/$REPO/environments/production/deployment-branch-policies" --jq '.branch_policies[].name'
+          APPLY_ENVS=$(for leaf in $(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key'); do
+            sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf"
+          done | sort -u)
+          for APPLY_ENV in $APPLY_ENVS; do
+            echo "$APPLY_ENV:"
+            gh api "repos/$REPO/environments/$APPLY_ENV/deployment-branch-policies" --jq '.branch_policies[].name'
+          done
       - effect: For gcs, prints the conditions of the plan and apply providers, to confirm each pins this repository's immutable IDs and workflow, and that no wildcard repository or fork subject is admitted.
         run: |
           printf 'GCP project ID: '; read -r PROJECT_ID
@@ -3560,16 +3622,17 @@ steps:
     title: Verify the provider authentication handoff for GitHub Actions
     tri_state: true
     why: The workflow must authenticate to the provider without exposing credentials.
-    check_summary: Each required plan secret exists at repository scope and each required apply secret only in the production environment, with a committed credentials_backend and a fresh credentials_verified_at in the README Config block.
+    check_summary: Each required plan secret exists at repository scope and each required apply secret only in the leaf's apply environment (production unless apply_environments names another), with a committed credentials_backend and a fresh credentials_verified_at in the README Config block.
     cli:
       - effect: Stores one read-only plan secret at repository scope. Run it once for each credential_secrets entry whose scope is plan, entering that entry's name at the first prompt and the value at the hidden one, in your own terminal.
         run: |
           printf 'Plan secret name: '; read -r name
           gh secret set "$name" --repo "$REPO"
-      - effect: Stores one write apply secret in the production environment only. Run it once for each credential_secrets entry whose scope is apply, after the main-only production gate holds, entering that entry's name at the first prompt and the value at the hidden one, in your own terminal.
+      - effect: Stores one write apply secret in the new provider's apply environment only (production unless apply_environments names another). Run it once for each credential_secrets entry whose scope is apply, after that environment's main-only gate holds, entering that entry's name at the first prompt and the value at the hidden one, in your own terminal.
         run: |
+          APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$NEW_PROVIDER")
           printf 'Apply secret name: '; read -r name
-          gh secret set "$name" --repo "$REPO" --env production
+          gh secret set "$name" --repo "$REPO" --env "$APPLY_ENV"
       - effect: Deletes a repository-level copy of one apply secret. Run it once for each apply entry; it prints an error and changes nothing if there is no copy.
         run: |
           printf 'Apply secret name: '; read -r name
@@ -3593,7 +3656,8 @@ steps:
         and length == (map(.name | ascii_upcase) | unique | length)' >/dev/null || exit 1
       if [ "$(printf '%s' "$NEW_PROVIDER_SECRETS" | jq 'length')" -gt 0 ]; then
         repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
-        env_secrets=$(gh secret list --repo "$REPO" --env production --json name -q '.[].name' 2>/dev/null) || exit 2
+        apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$NEW_PROVIDER") || exit 2
+        env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
         owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
         case "$owner_type" in
           Organization) org_secrets=$(gh api --paginate "repos/$REPO/actions/organization-secrets" --jq '.secrets[].name' 2>/dev/null) || exit 2 ;;

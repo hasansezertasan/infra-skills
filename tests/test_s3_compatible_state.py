@@ -119,7 +119,9 @@ class BackendIdentityTests(unittest.TestCase):
           esac
         }
     ''')
-    ENV = {'STATE_BACKEND': 's3', 'REPO': 'o/r', 'STATE_ENDPOINT': 'https://x.example'}
+    ENV = {'STATE_BACKEND': 's3', 'REPO': 'o/r', 'STATE_ENDPOINT': 'https://x.example',
+           'INFRA_REFERENCES': str(MANIFEST.parent), 'BACKEND': 'object-storage',
+           'ADDITIONAL_PROVIDER_NAMES': '[]'}
     KEYS = 'STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY'
 
     def status(self, repo: str, env: str, endpoint: str = 'https://x.example') -> int:

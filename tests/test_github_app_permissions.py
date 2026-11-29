@@ -85,7 +85,7 @@ class GitHubAppPermissionTests(unittest.TestCase):
         step = manifest.split('  - id: gh-app-gha\n', 1)[1].split('  - id: ', 1)[0]
         for line in step.splitlines():
             if re.search(r'gh secret set GH_APP_(ID|INSTALLATION_ID|PEM)\b', line):
-                self.assertIn('--env production', line)
+                self.assertIn('--env "$APPLY_ENV"', line)  # the github leaf's apply environment
         self.assertIn('a second App with its own key; never reuse the plan App', step)
         self.assertIn('merge settings accurately on apply refresh', step)
 

@@ -158,7 +158,8 @@ for name in $names; do
   leaf=${name#apply-}
   block=$(job "$apply" "$name")
   [ "$(printf '%s\n' "$block" | grep -c '^    environment:' || true)" = 1 ] || exit 1
-  printf '%s\n' "$block" | grep -Fxq '    environment: production' || exit 1
+  apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf") || exit 2
+  printf '%s\n' "$block" | grep -Fxq "    environment: $apply_env" || exit 1
   apply_step=$(printf '%s\n' "$block" | step 'Terraform Apply')
   printf '%s\n' "$block" | grep -Eq '^    continue-on-error:' && exit 1
   [ "$(printf '%s\n' "$block" | grep -c '^    needs:' || true)" = 1 ] || exit 1
