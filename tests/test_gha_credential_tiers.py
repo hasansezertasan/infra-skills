@@ -33,6 +33,7 @@ class CredentialTierTests(unittest.TestCase):
             (root / 'checks').mkdir()
             (root / 'checks/gha-apply-gate.sh').write_text(f'exit {gate_status}\n')
             shutil.copy(REFERENCES / 'checks/apply-environment.sh', root / 'checks')
+            shutil.copy(REFERENCES / 'checks/stale-apply-secrets.sh', root / 'checks')
             stub = root / 'bin/gh'
             stub.write_text('#!/bin/sh\ncase "$*" in\n'
                             '  *"organization-secrets"*) printf "%s\\n" "$ORG_NAMES"; exit "$ORG_STATUS" ;;\n'

@@ -31,6 +31,7 @@
     "skills/infra/references/checks/leaf-cloud.sh",
     "skills/infra/references/checks/leaf-routing.sh",
     "skills/infra/references/checks/provider-requirements.sh",
+    "skills/infra/references/checks/stale-apply-secrets.sh",
     "skills/infra/references/checks/state-transfer.sh",
     "skills/infra/references/checks/status-check-context.sh",
     "skills/infra/references/checks/template-contract.sh",

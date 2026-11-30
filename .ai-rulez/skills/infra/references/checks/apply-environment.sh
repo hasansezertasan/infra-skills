@@ -39,10 +39,10 @@ printf '%s' "$environments" | jq -e '
     type == "object" and
     all(to_entries[];
       (.key | test("^[a-z0-9-]+$")) and
-      (.value | type == "string" and test("^[A-Za-z0-9._-]{1,255}$")
-        # YAML would retype these unquoted in `environment:`, so the job would
-        # run somewhere else: a number, or a 1.1 boolean or null.
-        and (test("^[0-9._+-]+$") | not)
+      # A leading letter rules out every YAML number form (0x10, 1e3, .inf);
+      # the list below rules out the 1.1 booleans and null. Unquoted in
+      # `environment:`, any of those would make the job run somewhere else.
+      (.value | type == "string" and test("^[A-Za-z][A-Za-z0-9._-]{0,254}$")
         and (test("^(true|false|yes|no|on|off|y|n|null)$"; "i") | not)))
   ' >/dev/null 2>&1 || fail 'apply_environments must map leaf slugs to environment names'
 printf '%s' "$environments" | jq -r --arg leaf "$leaf" '.[$leaf] // "production"'

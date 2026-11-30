@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:a19879e43b6eb8db21d3cbedb1299408a4276c22733d572809dc1976f5397058
-Source-Hash: blake3:471d8a1dd3073d37eb4023f51f7c1e5e9d152084059d1aea78ebe5b4330777fd
+Content-Hash: blake3:cd63f4c2c2b96d06ce9b1e3e143a4b23934ec6a4585416d49def854109237e68
+Source-Hash: blake3:2bf15734694acf746537c1927c33281ba55d988a8ee5dc1f6c9ef1ae743ee42e
 Schema-Version: v1
 -->
 
@@ -166,7 +166,11 @@ Export it as `APPLY_ENVIRONMENTS` (compact JSON) and name the same environment o
 needs the same main-only branch policy and the same gate as `production`; the
 `gha-environments` check verifies each one, `gha-workflows` requires the mapped name on
 each job, and each leaf's apply secrets belong in its own environment. A WIF/OIDC apply
-condition must admit every environment in use, or be split per leaf.
+condition must admit every environment in use, or be split per leaf: the GCS examples
+below take the list from `apply-environment.sh --all`, and an AWS or Azure trust policy
+needs one `repo:<owner>/<repo>:environment:<name>` subject per environment. Moving a leaf
+out of `production` is not finished until its write secrets are deleted there; the
+secret checks fail while one remains.
 
 ## Apply state guard and timeouts
 
@@ -237,7 +241,9 @@ severe vulnerabilities:
 - **Split plan and apply providers:**
   - **Apply provider (`apply`):** Constrained to `assertion.ref == 'refs/heads/main'`,
     `assertion.workflow_ref` pinned to the apply workflow on `main` (or `assertion.job_workflow_ref` if invoked as a reusable workflow), and
-    `has(assertion.environment) && assertion.environment == 'production'`.
+    `has(assertion.environment) && assertion.environment == 'production'`, or
+    `assertion.environment in [...]` listing every apply environment when
+    [one environment per leaf](#one-environment-per-leaf) is in use.
   - **Plan provider (`plan`):** Allowed only on safe plan events (`assertion.event_name in ['pull_request', 'push', 'workflow_dispatch']`)
     and explicitly requires `!has(assertion.environment)`, ensuring plan tokens can never pass as apply tokens
     and target events are refused.
@@ -264,6 +270,7 @@ severe vulnerabilities:
   and bind the plan service account to `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool>/attribute.repository_id/<repo-id>`.
   Because the pool is dedicated to this repository and only the apply provider admits `assertion.environment == 'production'`,
   binding to `attribute.environment/production` avoids depending on mutable or format-changing subject (`sub`) claims.
+  With one environment per leaf, add one such binding per apply environment.
 
 #### Terraform HCL configuration
 
@@ -306,7 +313,8 @@ resource "google_iam_workload_identity_pool_provider" "apply" {
     local.repo_pin,
     "assertion.ref == 'refs/heads/main'",
     "assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main'",
-    "has(assertion.environment) && assertion.environment == 'production'",
+    # Every apply environment: ["production"], or each apply_environments value.
+    "has(assertion.environment) && assertion.environment in [${join(", ", [for e in local.apply_environments : "'${e}'"])}]",
   ])
 }
 
@@ -356,10 +364,15 @@ resource "google_service_account" "apply" {
   display_name = "Terraform Apply runner"
 }
 
+locals {
+  apply_environments = ["production"] # or every value of apply_environments
+}
+
 resource "google_service_account_iam_member" "apply_wif" {
+  for_each           = toset(local.apply_environments)
   service_account_id = google_service_account.apply.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.infra.workload_identity_pool_id}/attribute.environment/production"
+  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.infra.workload_identity_pool_id}/attribute.environment/${each.value}"
 }
 
 resource "google_storage_bucket_iam_member" "apply_state" {
@@ -397,13 +410,16 @@ MAPPING_APPLY="google.subject=assertion.repository_id,attribute.repository_id=as
 REPO_PIN="assertion.repository_id == '$REPO_ID' && assertion.repository_owner_id == '$OWNER_ID'"
 
 # Create the apply provider
+# Every apply environment: production, or each value of apply_environments.
+APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
+ENV_LIST=$(printf "'%s'," ${APPLY_ENVS:?apply environments not resolved}) && ENV_LIST="[${ENV_LIST%,}]"
 gcloud iam workload-identity-pools providers create-oidc "apply" \
   --project="$PROJECT_ID" \
   --location=global \
   --workload-identity-pool="$POOL" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="$MAPPING_APPLY" \
-  --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment == 'production'"
+  --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment in ${ENV_LIST:?apply environments not resolved}"
 
 # Create the plan provider (constrained to plan workflow)
 gcloud iam workload-identity-pools providers create-oidc "plan" \
@@ -418,10 +434,12 @@ gcloud iam workload-identity-pools providers create-oidc "plan" \
 gcloud iam service-accounts create tf-apply --project="$PROJECT_ID" --display-name="Terraform Apply"
 gcloud iam service-accounts create tf-plan --project="$PROJECT_ID" --display-name="Terraform Plan"
 
-gcloud iam service-accounts add-iam-policy-binding "tf-apply@$PROJECT_ID.iam.gserviceaccount.com" \
-  --project="$PROJECT_ID" \
-  --role="roles/iam.workloadIdentityUser" \
-  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/production"
+for APPLY_ENV in $APPLY_ENVS; do
+  gcloud iam service-accounts add-iam-policy-binding "tf-apply@$PROJECT_ID.iam.gserviceaccount.com" \
+    --project="$PROJECT_ID" \
+    --role="roles/iam.workloadIdentityUser" \
+    --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/$APPLY_ENV"
+done
 
 gcloud iam service-accounts add-iam-policy-binding "tf-plan@$PROJECT_ID.iam.gserviceaccount.com" \
   --project="$PROJECT_ID" \

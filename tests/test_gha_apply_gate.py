@@ -329,7 +329,7 @@ class ApplyEnvironmentHelperTests(unittest.TestCase):
                 self.assertEqual(result.stdout, '')
 
     def test_names_yaml_would_retype_are_rejected(self) -> None:
-        for name in ('001', '3.10', 'true', 'No', 'null'):
+        for name in ('001', '3.10', 'true', 'No', 'null', '0x10', '0o10', '1e3', '.inf', '-x'):
             with self.subTest(name=name):
                 self.assertEqual(self.run_helper('github', json.dumps({'github': name})).returncode, 2)
 

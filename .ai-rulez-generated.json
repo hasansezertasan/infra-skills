@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:471d8a1dd3073d37eb4023f51f7c1e5e9d152084059d1aea78ebe5b4330777fd",
+  "source_hash": "blake3:2bf15734694acf746537c1927c33281ba55d988a8ee5dc1f6c9ef1ae743ee42e",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -19,7 +19,7 @@
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:314cad08c9d1624f84c9e2ed84c5c9c6f4163a726fed2b3c353985cb0e62509a",
+      "content_hash": "blake3:5d4423d86e3153233d4124521fe55d013695806d8abdac5fcd1dc96a2e9a641d",
       "mode": "0644"
     },
     "skills/infra-add/SKILL.md": {
@@ -47,7 +47,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/apply-environment.sh": {
-      "content_hash": "blake3:558eef2d5587aa827117eb62159004f4aaffc858a266994b861b992d58afcf09",
+      "content_hash": "blake3:e201c1536b085c3457848eff2c757b9ce2f673b163463156463103deb97213fd",
       "mode": "0644"
     },
     "skills/infra/references/checks/gcp-wif-trust.sh": {
@@ -63,7 +63,7 @@
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-provider-safety.sh": {
-      "content_hash": "blake3:1b27d3ed75ffd7b74f539f9013bfaff2ede0e8f93fdfdb0fd09a2ea4f178e5ec",
+      "content_hash": "blake3:7855fa0044f58f2fdaccab1de022d2042798ac0f40783babc3ccc89d82280e71",
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-workflows.sh": {
@@ -96,6 +96,10 @@
     },
     "skills/infra/references/checks/provider-requirements.sh": {
       "content_hash": "blake3:baf060299fdcc955199c1276637cb565039da283684238350bd909d0cebc4430",
+      "mode": "0644"
+    },
+    "skills/infra/references/checks/stale-apply-secrets.sh": {
+      "content_hash": "blake3:756a877a4688d9a7180d05a51fecbecd8cc7d2c065bbbd93ef6c2d557f8b80f4",
       "mode": "0644"
     },
     "skills/infra/references/checks/state-transfer.sh": {
@@ -163,7 +167,7 @@
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-ci.md": {
-      "content_hash": "blake3:a19879e43b6eb8db21d3cbedb1299408a4276c22733d572809dc1976f5397058",
+      "content_hash": "blake3:cd63f4c2c2b96d06ce9b1e3e143a4b23934ec6a4585416d49def854109237e68",
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-state.md": {
@@ -227,7 +231,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:2b6d083d098c716d3dfefc49d8164f897d6855ebe648f95af8746b8e1743e4c9",
+      "content_hash": "blake3:c6aa2a92c47328dae1407c5b6e2034fa4d55a52131fed43537900878ad464d01",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {
