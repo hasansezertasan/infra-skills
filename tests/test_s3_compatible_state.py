@@ -111,15 +111,24 @@ class StateBucketTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == 'posix', 'checks require a POSIX shell')
 class BackendIdentityTests(unittest.TestCase):
+    # An executable, not only a function: the check runs stale-apply-secrets.sh as a
+    # child process, which would not see a shell function.
     STUB = textwrap.dedent('''\
-        gh() {
-          case "$*" in
-            *"--env production"*) printf '%s\\n' $ENV_SECRETS ;;
-            *) printf '%s\\n' $REPO_SECRETS ;;
-          esac
-        }
+        _gh_dir=$(mktemp -d)
+        cat > "$_gh_dir/gh" <<'GH'
+        #!/bin/sh
+        case "$*" in
+          *"/environments"*) echo production ;;
+          *"--env production"*) printf '%s\\n' $ENV_SECRETS ;;
+          *) printf '%s\\n' $REPO_SECRETS ;;
+        esac
+        GH
+        chmod +x "$_gh_dir/gh"
+        PATH="$_gh_dir:$PATH"; export PATH
     ''')
-    ENV = {'STATE_BACKEND': 's3', 'REPO': 'o/r', 'STATE_ENDPOINT': 'https://x.example'}
+    ENV = {'STATE_BACKEND': 's3', 'REPO': 'o/r', 'STATE_ENDPOINT': 'https://x.example',
+           'INFRA_REFERENCES': str(MANIFEST.parent), 'BACKEND': 'object-storage',
+           'ADDITIONAL_PROVIDER_NAMES': '[]'}
     KEYS = 'STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY'
 
     def status(self, repo: str, env: str, endpoint: str = 'https://x.example') -> int:

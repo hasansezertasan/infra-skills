@@ -48,6 +48,7 @@ class WorkflowSetupTests(unittest.TestCase):
               extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, 'INFRA_REFERENCES': str(REFERENCES) if references else '',
                'BACKEND': 'object-storage', 'ADDITIONAL_PROVIDER_NAMES': '[]',
+               'APPLY_ENVIRONMENTS': '{}',
                'ADDITIONAL_PROVIDER_SECRETS': '[{"name":"aws","credential_secrets":[{"name":"READ_TOKEN","scope":"plan","required":true},{"name":"WRITE_TOKEN","scope":"apply","required":true}]}]',
                **(extra_env or {})}
         return subprocess.run(['sh', str(SCRIPT)], cwd=self.root, env=env,
@@ -501,6 +502,26 @@ class WorkflowSetupTests(unittest.TestCase):
         self.apply.write_text(self.apply.read_text().replace('  apply-aws:\n', '  apply-aws:\n    if: false\n'))
         self.commit()
         self.assertEqual(self.new_provider_check().returncode, 1)
+
+    def apply_with_environment(self, leaf: str, name: str) -> None:
+        text = self.apply.read_text()
+        head, job = text.split(f'\n  apply-{leaf}:\n', 1)
+        job = job.replace('    environment: production\n', f'    environment: {name}\n', 1)
+        self.apply.write_text(head + f'\n  apply-{leaf}:\n' + job)
+        self.commit()
+
+    def test_apply_jobs_use_the_leafs_mapped_environment(self) -> None:
+        mapped = {'APPLY_ENVIRONMENTS': '{"cloudflare":"terraform-cloudflare"}'}
+        # The shipped template still says production, which the map no longer allows.
+        self.assertEqual(self.check(extra_env=mapped).returncode, 1)
+        self.apply_with_environment('cloudflare', 'terraform-cloudflare')
+        self.assertEqual(self.check(extra_env=mapped).returncode, 0)
+        # Without the mapping the same job is a deviation from production.
+        self.assertEqual(self.check().returncode, 1)
+
+    def test_invalid_apply_environments_cannot_be_verified(self) -> None:
+        result = self.check(extra_env={'APPLY_ENVIRONMENTS': '{"cloudflare":"bad name"}'})
+        self.assertEqual(result.returncode, 2)
 
 
 if __name__ == '__main__':

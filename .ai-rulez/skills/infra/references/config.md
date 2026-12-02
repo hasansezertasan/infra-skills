@@ -19,7 +19,7 @@ backend: object-storage
 secrets (object-storage mode). The block holds only public identifiers.
 
 Inside the block, `# infra:customization start` and `# infra:customization end` enclose
-the fields the Skills and humans write: `leaf_backends`, `state_transfers`, `github_apps`,
+the fields the Skills and humans write: `leaf_backends`, `apply_environments`, `state_transfers`, `github_apps`,
 `hcp_status_check_id` and `additional_providers`. Everything outside them is a Template
 answer, changed with the Template's own update flow. See
 [Editing the Config block](#editing-the-config-block).
@@ -99,6 +99,7 @@ config; direct the user to add the field or run `infra-setup` to record their ch
 ```yaml
 backend: object-storage        # required: hcp | object-storage; recommended for new repos
 leaf_backends: {}               # optional map: leaf name -> hcp | object-storage
+apply_environments: {}          # optional map: leaf name -> GitHub environment for its apply job; unlisted leaves use production
 state_transfers: {}             # public HUMAN cutover evidence, keyed by migrated leaf (legacy form: docs/object-storage-state.md)
 github_apps:                    # handoff evidence when github uses Actions
   plan_app_id: ""               # public numeric ID, distinct from apply
@@ -302,6 +303,7 @@ Before running ANY step's `check` or `run`, the agent MUST:
    export BACKEND=<backend>  # required: hcp | object-storage
    export LEAF_BACKENDS='<leaf_backends as compact JSON; {} when absent>'
    export STATE_TRANSFERS='<state_transfers as compact JSON; {} when absent>'
+   export APPLY_ENVIRONMENTS='<apply_environments as compact JSON; {} when absent>'
    export GITHUB_ORG=<github_org>
    export DOMAIN=<apex_domain>
    export CF_ACCOUNT_ID=<cloudflare_account_id>

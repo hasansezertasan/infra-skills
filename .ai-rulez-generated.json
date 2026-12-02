@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:2867ce79d16ffea7928e5a518e265ab2276e1b6d97134070af9b0b003a7931ce",
+  "source_hash": "blake3:7edc521601d53d8604e75634804c251b833789d86274b0caa2167ae000c885b8",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -19,7 +19,7 @@
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:68ebdca1743ba82015bbfb049b5b5838c0c4cb5baaf29d7848f95ebe33889187",
+      "content_hash": "blake3:5d4423d86e3153233d4124521fe55d013695806d8abdac5fcd1dc96a2e9a641d",
       "mode": "0644"
     },
     "skills/infra-add/SKILL.md": {
@@ -46,12 +46,16 @@
       "content_hash": "blake3:d4ca4a3b1b8c035d0e9e8cf2ede54424c683c62bd288b88ca35db5a60a9f978b",
       "mode": "0644"
     },
+    "skills/infra/references/checks/apply-environment.sh": {
+      "content_hash": "blake3:d65ce9f62669f3704eb48ffbe44130bd8ed7380abf2bb4c16835694cd686410d",
+      "mode": "0644"
+    },
     "skills/infra/references/checks/gcp-wif-trust.sh": {
       "content_hash": "blake3:cd38aa1788b2a6ae90c5b9e2fda7d2091c081539f9df60f434b377e32326dc77",
       "mode": "0644"
     },
     "skills/infra/references/checks/gha-apply-gate.sh": {
-      "content_hash": "blake3:e4e585601aafddce397c207524f154c9ea0ac08c22147e8382963fb9bfbb68e8",
+      "content_hash": "blake3:f50bebae0f9b559588d5b51ee8271deeeb4af1eee589d9aa6cc131151b1990b0",
       "mode": "0644"
     },
     "skills/infra/references/checks/gha-latest-runs.sh": {
@@ -59,11 +63,11 @@
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-provider-safety.sh": {
-      "content_hash": "blake3:1b27d3ed75ffd7b74f539f9013bfaff2ede0e8f93fdfdb0fd09a2ea4f178e5ec",
+      "content_hash": "blake3:7855fa0044f58f2fdaccab1de022d2042798ac0f40783babc3ccc89d82280e71",
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-workflows.sh": {
-      "content_hash": "blake3:35def0b83a01531a843de386943b637fc02d628af1ce07f3b14eca6b16b3c250",
+      "content_hash": "blake3:530856b01efb2f790ae303fad0dc851f7e9f28bc73f174f6aed2bab1343a5c70",
       "mode": "0644"
     },
     "skills/infra/references/checks/hcp-apply-scope.sh": {
@@ -94,6 +98,10 @@
       "content_hash": "blake3:baf060299fdcc955199c1276637cb565039da283684238350bd909d0cebc4430",
       "mode": "0644"
     },
+    "skills/infra/references/checks/stale-apply-secrets.sh": {
+      "content_hash": "blake3:efa7abf2898ec470c4860b863fd09bb566f7c0d605cc7fe2dbd7ae760023f3ee",
+      "mode": "0644"
+    },
     "skills/infra/references/checks/state-transfer.sh": {
       "content_hash": "blake3:9d412ef6c6f9525f2a7f2bc0867d6c634256b7dd0b00f227628d53eb7775ae57",
       "mode": "0644"
@@ -115,7 +123,7 @@
       "mode": "0644"
     },
     "skills/infra/references/config.md": {
-      "content_hash": "blake3:f18771dfb9836d6e68ef774aae1c470fdaf4f715d51257efa4251280af6e8731",
+      "content_hash": "blake3:1e78cb3c9e6bb2ba9b682856f8f1f145603896bded5994febb0ab949229f62a0",
       "mode": "0644"
     },
     "skills/infra/references/config.md.example": {
@@ -159,7 +167,7 @@
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-ci.md": {
-      "content_hash": "blake3:231207114c9af8d584c11b591b5c1add34ca44b8c0666e0773888c5d93592be2",
+      "content_hash": "blake3:98e81c2f00c43c1e3193c11449731514f5ec411afa0c6482d8a5bc05b9f9060c",
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-state.md": {
@@ -223,7 +231,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:fec64245c11a621de24fc808acd51953760de84e9570caf22870650a60f9e431",
+      "content_hash": "blake3:828a246d348d7e29becab9d6d4f5fde47ec294bc680e968359658916831be7c4",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {

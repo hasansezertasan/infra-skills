@@ -1,6 +1,10 @@
 #!/bin/sh
 # Verify the supported workflow shape before a new leaf receives credentials.
 set -eu
+[ -n "${INFRA_REFERENCES:-}" ] && [ -r "$INFRA_REFERENCES/checks/gha-apply-gate.sh" ] || {
+  echo 'CANNOT VERIFY: INFRA_REFERENCES does not contain checks/gha-apply-gate.sh; export it per references/config.md' >&2
+  exit 2
+}
 [ -n "${NEW_PROVIDER:-}" ] && [ -n "${REPO:-}" ] || {
   echo 'CANNOT VERIFY: NEW_PROVIDER and REPO are required' >&2
   exit 2
@@ -89,7 +93,8 @@ for file in .github/workflows/terraform-plan.yml .github/workflows/terraform-app
           ;;
         *terraform-apply.yml:apply-*)
           [ "$(printf '%s\n' "$block" | grep -c '^    environment:' || true)" = 1 ] || exit 1
-          printf '%s\n' "$block" | grep -Eq '^    environment: production[[:space:]]*$' || exit 1
+          wanted=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "${name#apply-}") || exit 2
+          printf '%s\n' "$block" | sed 's/[[:space:]]*$//' | grep -Fxq "    environment: $wanted" || exit 1
           ;;
         *) echo 'UNSAFE: credentials available to an unguarded job' >&2; exit 1 ;;
       esac
@@ -115,17 +120,14 @@ bracket_expected="needs.changes.outputs['$NEW_PROVIDER'] == 'true' && (github.ev
 }
 environment_count=$(printf '%s\n' "$apply" | grep -c '^    environment:' || true)
 [ "$environment_count" = 1 ] || exit 1
-printf '%s\n' "$apply" | grep -Eq '^    environment: production[[:space:]]*$' || {
-  echo 'UNSAFE: apply job must use the protected production environment' >&2
+apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$NEW_PROVIDER") || exit 2
+printf '%s\n' "$apply" | sed 's/[[:space:]]*$//' | grep -Fxq "    environment: $apply_env" || {
+  echo "UNSAFE: apply job must use its protected $apply_env environment" >&2
   exit 1
-}
-[ -n "${INFRA_REFERENCES:-}" ] && [ -r "$INFRA_REFERENCES/checks/gha-apply-gate.sh" ] || {
-  echo 'CANNOT VERIFY: INFRA_REFERENCES does not contain checks/gha-apply-gate.sh; export it per references/config.md' >&2
-  exit 2
 }
 # The same gate gha-environments checks: main-only environment, plus reviewers or a
 # recorded apply-gate decision where the plan cannot offer reviewers.
 gate=0
-sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" >/dev/null || gate=$?
+sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" "$NEW_PROVIDER" >/dev/null || gate=$?
 [ "$gate" = 0 ] || exit "$gate"
-echo "SAFE: $NEW_PROVIDER rejects forks and applies are gated by the production environment"
+echo "SAFE: $NEW_PROVIDER rejects forks and applies are gated by the $apply_env environment"

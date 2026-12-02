@@ -139,10 +139,38 @@ The `gha-environments` check (`checks/gha-apply-gate.sh`) verifies the main-only
 policy, then either live required reviewers or, where GitHub cannot offer them, the locked
 decision.
 
+### One environment per leaf
+
+By default every `apply-<leaf>` job runs in `production`, which holds every apply
+credential. A repository can instead give each leaf its own environment, so an
+environment holds only that leaf's write secret and an OIDC/WIF condition can bind to the
+environment name. Record the map in the README Config block; a leaf it does not list
+keeps `production`:
+
+```yaml
+apply_environments:
+  cloudflare: terraform-cloudflare
+  github: terraform-github
+  gcp: terraform-gcp
+```
+
+Export it as `APPLY_ENVIRONMENTS` (compact JSON) and name the same environment on each
+`apply-<leaf>` job (`environment: terraform-cloudflare`). Every environment in the map
+needs the same main-only branch policy and the same gate as `production`; the
+`gha-environments` check verifies each one, `gha-workflows` requires the mapped name on
+each job, and each leaf's apply secrets belong in its own environment. A WIF/OIDC apply
+condition must admit every environment in use, or be split per leaf: the GCS examples
+below take the list from `apply-environment.sh --all`, and an AWS or Azure trust policy
+needs one `repo:<owner>/<repo>:environment:<name>` subject per environment. Moving a leaf
+to another environment is not finished until its write secrets are deleted from the one
+it left; the secret checks fail while one remains in any other environment. The exception
+is a name another object-storage provider also declares for apply and still uses there:
+keep it, and the check does not count it.
+
 ## Apply state guard and timeouts
 
 The apply template reads `terraform state list` after initialization and refuses empty state or any read error before applying, unless first creation is explicitly authorized.
-For a truly new leaf's first creation only, set its production environment variable `TF_ALLOW_EMPTY_STATE_CLOUDFLARE` or `TF_ALLOW_EMPTY_STATE_GITHUB` to the exact string `true`, review the expected creates, then remove it after the first successful apply.
+For a truly new leaf's first creation only, set, in the leaf's apply environment (`production` unless `apply_environments` names another), the variable `TF_ALLOW_EMPTY_STATE_CLOUDFLARE` or `TF_ALLOW_EMPTY_STATE_GITHUB` to the exact string `true`, review the expected creates, then remove it after the first successful apply.
 Keep the guard and use a separate variable for each additional leaf.
 The opt-out bypasses the state-list guard because a new S3 leaf can have no state file at all; Terraform apply must still authenticate to and read its backend successfully.
 Never enable this opt-out to fix a migration or authentication failure.
@@ -208,7 +236,9 @@ severe vulnerabilities:
 - **Split plan and apply providers:**
   - **Apply provider (`apply`):** Constrained to `assertion.ref == 'refs/heads/main'`,
     `assertion.workflow_ref` pinned to the apply workflow on `main` (or `assertion.job_workflow_ref` if invoked as a reusable workflow), and
-    `has(assertion.environment) && assertion.environment == 'production'`.
+    `has(assertion.environment) && assertion.environment == 'production'`, or
+    `assertion.environment in [...]` listing every apply environment when
+    [one environment per leaf](#one-environment-per-leaf) is in use.
   - **Plan provider (`plan`):** Allowed only on safe plan events (`assertion.event_name in ['pull_request', 'push', 'workflow_dispatch']`)
     and explicitly requires `!has(assertion.environment)`, ensuring plan tokens can never pass as apply tokens
     and target events are refused.
@@ -235,6 +265,7 @@ severe vulnerabilities:
   and bind the plan service account to `principalSet://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/<pool>/attribute.repository_id/<repo-id>`.
   Because the pool is dedicated to this repository and only the apply provider admits `assertion.environment == 'production'`,
   binding to `attribute.environment/production` avoids depending on mutable or format-changing subject (`sub`) claims.
+  With one environment per leaf, add one such binding per apply environment.
 
 #### Terraform HCL configuration
 
@@ -277,7 +308,8 @@ resource "google_iam_workload_identity_pool_provider" "apply" {
     local.repo_pin,
     "assertion.ref == 'refs/heads/main'",
     "assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main'",
-    "has(assertion.environment) && assertion.environment == 'production'",
+    # Every apply environment: the output of apply-environment.sh --all.
+    "has(assertion.environment) && assertion.environment in [${join(", ", [for e in local.apply_environments : "'${e}'"])}]",
   ])
 }
 
@@ -327,10 +359,15 @@ resource "google_service_account" "apply" {
   display_name = "Terraform Apply runner"
 }
 
+locals {
+  apply_environments = ["production"] # or the output of apply-environment.sh --all
+}
+
 resource "google_service_account_iam_member" "apply_wif" {
+  for_each           = toset(local.apply_environments)
   service_account_id = google_service_account.apply.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.infra.workload_identity_pool_id}/attribute.environment/production"
+  member             = "principalSet://iam.googleapis.com/projects/${data.google_project.current.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.infra.workload_identity_pool_id}/attribute.environment/${each.value}"
 }
 
 resource "google_storage_bucket_iam_member" "apply_state" {
@@ -368,13 +405,16 @@ MAPPING_APPLY="google.subject=assertion.repository_id,attribute.repository_id=as
 REPO_PIN="assertion.repository_id == '$REPO_ID' && assertion.repository_owner_id == '$OWNER_ID'"
 
 # Create the apply provider
+# Every apply environment, including the production default for unmapped leaves.
+APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
+ENV_LIST=$(printf "'%s'," ${APPLY_ENVS:?apply environments not resolved}) && ENV_LIST="[${ENV_LIST%,}]"
 gcloud iam workload-identity-pools providers create-oidc "apply" \
   --project="$PROJECT_ID" \
   --location=global \
   --workload-identity-pool="$POOL" \
   --issuer-uri="https://token.actions.githubusercontent.com" \
   --attribute-mapping="$MAPPING_APPLY" \
-  --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment == 'production'"
+  --attribute-condition="$REPO_PIN && assertion.ref == 'refs/heads/main' && assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main' && has(assertion.environment) && assertion.environment in ${ENV_LIST:?apply environments not resolved}"
 
 # Create the plan provider (constrained to plan workflow)
 gcloud iam workload-identity-pools providers create-oidc "plan" \
@@ -389,10 +429,12 @@ gcloud iam workload-identity-pools providers create-oidc "plan" \
 gcloud iam service-accounts create tf-apply --project="$PROJECT_ID" --display-name="Terraform Apply"
 gcloud iam service-accounts create tf-plan --project="$PROJECT_ID" --display-name="Terraform Plan"
 
-gcloud iam service-accounts add-iam-policy-binding "tf-apply@$PROJECT_ID.iam.gserviceaccount.com" \
-  --project="$PROJECT_ID" \
-  --role="roles/iam.workloadIdentityUser" \
-  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/production"
+for APPLY_ENV in $APPLY_ENVS; do
+  gcloud iam service-accounts add-iam-policy-binding "tf-apply@$PROJECT_ID.iam.gserviceaccount.com" \
+    --project="$PROJECT_ID" \
+    --role="roles/iam.workloadIdentityUser" \
+    --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.environment/$APPLY_ENV"
+done
 
 gcloud iam service-accounts add-iam-policy-binding "tf-plan@$PROJECT_ID.iam.gserviceaccount.com" \
   --project="$PROJECT_ID" \
@@ -416,7 +458,7 @@ Set repository secrets for the default or plan runner:
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/<project-number>/locations/global/workloadIdentityPools/gha-infra/providers/plan`
 - `GCP_SERVICE_ACCOUNT`: `tf-plan@<project-id>.iam.gserviceaccount.com`
 
-For the production apply job in `terraform-apply.yml`, configure environment secrets under the `production` environment:
+For each apply job in `terraform-apply.yml`, configure environment secrets in its apply environment (`production` unless `apply_environments` names another; with several, set them in each):
 
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/<project-number>/locations/global/workloadIdentityPools/gha-infra/providers/apply`
 - `GCP_SERVICE_ACCOUNT`: `tf-apply@<project-id>.iam.gserviceaccount.com`
@@ -471,10 +513,11 @@ data-reading policies; exclude secret-value APIs and `sts:AssumeRole` into apply
 Both role trust policies must use the GitHub OIDC audience `sts.amazonaws.com` and exact
 subjects. The plan role may allow `repo:<owner>/<repo>:pull_request` and explicitly
 listed branch subjects for dispatch; do not wildcard repository or environment subjects.
-Apply allows only `repo:<owner>/<repo>:environment:production`. GitHub's exact-main
-deployment policy is required because that environment subject does not encode the ref.
-Use repository `AWS_ROLE_ARN` for plan and a production environment override pointing
-to the separate apply role. For a dispatch gate, enforce the named triggering actor via
+Apply allows only `repo:<owner>/<repo>:environment:<name>`, one subject for each apply
+environment that `apply-environment.sh --all` lists (just `production` by default).
+GitHub's exact-main deployment policy is required on each, because that environment
+subject does not encode the ref. Use repository `AWS_ROLE_ARN` for plan and, in every
+apply environment, an override pointing to the separate apply role. For a dispatch gate, enforce the named triggering actor via
 an independently verified trust/gate mechanism; the default AWS subject does not carry it.
 
 ```yaml
@@ -488,8 +531,9 @@ an independently verified trust/gate mechanism; the default AWS subject does not
 
 There is no OIDC. Mint two keys scoped to the state bucket only: plan with Object Read only,
 apply with Object Read & Write. Store the plan pair as `STATE_ACCESS_KEY_ID` and
-`STATE_SECRET_ACCESS_KEY` at repository scope and the apply pair as production-environment
-overrides. Plan jobs run with `-lock=false`, so the read-only key never writes; apply takes the
+`STATE_SECRET_ACCESS_KEY` at repository scope and the apply pair as overrides in every
+apply environment (`apply-environment.sh --all`; just `production` by default), and
+nowhere else: `backend-identity` fails while the pair is left in any other environment. Plan jobs run with `-lock=false`, so the read-only key never writes; apply takes the
 `use_lockfile` lock.
 
 The keys are not `AWS_*`: they are passed to `terraform init` explicitly, which Terraform's S3
@@ -521,10 +565,11 @@ or permission to list storage account keys. Cloud refresh uses resource-specific
 read roles/custom actions; no secret-value APIs, write actions or apply impersonation.
 Federated credentials use audience `api://AzureADTokenExchange`, issuer
 `https://token.actions.githubusercontent.com` and exact subjects: plan PR and explicitly
-listed dispatch branches; apply `repo:<owner>/<repo>:environment:production` only.
-The exact-main production policy is mandatory here too. Store plan `AZURE_CLIENT_ID`,
-`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` at repository scope and production overrides
-for the distinct apply principal. Inspect effective RBAC and all federated credentials.
+listed dispatch branches; apply `repo:<owner>/<repo>:environment:<name>` only, one
+federated credential per apply environment (`apply-environment.sh --all`; just
+`production` by default). The exact-main policy is mandatory on each here too. Store plan
+`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` at repository scope and, in
+every apply environment, overrides for the distinct apply principal. Inspect effective RBAC and all federated credentials.
 
 ```yaml
 - uses: azure/login@v2
@@ -545,8 +590,8 @@ URLs, trim permissions for the resources actually managed, and review manifest c
 alongside live App settings. The manifests describe provider identities, not the built-in
 Actions token that writes plan comments. See [the manifest flow](../github.md#versioned-app-manifests).
 Install only on managed repositories. Keep the plan App's `GH_APP_READ_*` credentials in
-repository secrets and the apply App's `GH_APP_*` credentials in the `production`
-environment so the apply job receives its environment-specific write identity. JSON
+repository secrets and the apply App's `GH_APP_*` credentials in the github leaf's apply
+environment (`production` by default) so the apply job receives its environment-specific write identity. JSON
 contains no keys; App creation, code exchange, and key storage remain HUMAN actions.
 Plan jobs have no environment and use read-only repository secrets:
 
@@ -569,13 +614,14 @@ updates. It does not report live drift; imports/data sources may still make API 
 All plans use `-lock=false` and may race applies; production apply refreshes and locks
 its own recomputed plan, never a branch's saved `tfplan`.
 
-Apply jobs set `environment: production` and use `CLOUDFLARE_API_TOKEN`, `GH_APP_ID`,
+Each apply job sets its leaf's apply environment (`environment: production` unless
+`apply_environments` names another) and uses `CLOUDFLARE_API_TOKEN`, `GH_APP_ID`,
 `GH_APP_INSTALLATION_ID`, `GH_APP_PEM` stored **only** there. Install with
-`gh secret set <name> --repo <owner>/<repo> --env production`. Verify the exact-main
+`gh secret set <name> --repo <owner>/<repo> --env <apply environment>`. Verify the exact-main
 policy first, then delete repository copies with `gh secret delete <name> --repo <owner>/<repo>`.
 Rotate previously branch-accessible write keys and revoke old values after validating
 the protected apply. `gh secret list --repo <owner>/<repo>` must show read names and no
-write names; `gh secret list --repo <owner>/<repo> --env production` must show write names.
+write names; `gh secret list --repo <owner>/<repo> --env <apply environment>` must show write names.
 Placement checks also inspect accessible organization secrets using
 `gh api --paginate repos/<owner>/<repo>/actions/organization-secrets`; a write-name match
 is incomplete, and an unreadable inventory is `CANNOT VERIFY`, not proof of absence.
