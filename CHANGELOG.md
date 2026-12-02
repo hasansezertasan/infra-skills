@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/hasansezertasan/infra-skills/compare/v0.6.0...v0.7.0) (2026-12-02)
+
+
+### Features
+
+* **gha:** allow one apply environment per leaf ([#185](https://github.com/hasansezertasan/infra-skills/issues/185)) ([797fcf6](https://github.com/hasansezertasan/infra-skills/commit/797fcf673d647d754126c280f6de38e03cea5e2f))
+
 ## [0.6.0](https://github.com/hasansezertasan/infra-skills/compare/v0.5.0...v0.6.0) (2026-11-27)
 
 
