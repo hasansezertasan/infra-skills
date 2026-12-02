@@ -320,6 +320,14 @@ class ApplyEnvironmentHelperTests(unittest.TestCase):
                    ADDITIONAL_PROVIDER_NAMES='["gcp"]', APPLY_ENVIRONMENTS=mapping)
         return env
 
+    def test_all_without_a_map_lists_production(self) -> None:
+        env = self.all_env('{}')
+        env.pop('APPLY_ENVIRONMENTS')
+        result = subprocess.run(['sh', str(self.HELPER), '--all'], env=env,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ['production'])
+
     def test_all_fails_instead_of_listing_nothing(self) -> None:
         for mapping in ('[]', '{"githb":"terraform-github"}', '{"github":"bad name"}'):
             with self.subTest(mapping=mapping):

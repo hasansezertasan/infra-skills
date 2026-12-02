@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:cd63f4c2c2b96d06ce9b1e3e143a4b23934ec6a4585416d49def854109237e68
-Source-Hash: blake3:2bf15734694acf746537c1927c33281ba55d988a8ee5dc1f6c9ef1ae743ee42e
+Content-Hash: blake3:c324ddb41deaa29ccb44109c0b16279fdcec4a2c36263de5d7fd14035027a631
+Source-Hash: blake3:0f5c5a2ea6d927cbf3d8cb01fbe5a74cff30f2ed3af08d14a7f8279bb32ec54b
 Schema-Version: v1
 -->
 
@@ -169,8 +169,8 @@ each job, and each leaf's apply secrets belong in its own environment. A WIF/OID
 condition must admit every environment in use, or be split per leaf: the GCS examples
 below take the list from `apply-environment.sh --all`, and an AWS or Azure trust policy
 needs one `repo:<owner>/<repo>:environment:<name>` subject per environment. Moving a leaf
-out of `production` is not finished until its write secrets are deleted there; the
-secret checks fail while one remains.
+to another environment is not finished until its write secrets are deleted from the one
+it left; the secret checks fail while one remains in any other environment.
 
 ## Apply state guard and timeouts
 
@@ -313,7 +313,7 @@ resource "google_iam_workload_identity_pool_provider" "apply" {
     local.repo_pin,
     "assertion.ref == 'refs/heads/main'",
     "assertion.workflow_ref == '<owner>/<repo>/.github/workflows/terraform-apply.yml@refs/heads/main'",
-    # Every apply environment: ["production"], or each apply_environments value.
+    # Every apply environment: the output of apply-environment.sh --all.
     "has(assertion.environment) && assertion.environment in [${join(", ", [for e in local.apply_environments : "'${e}'"])}]",
   ])
 }
@@ -365,7 +365,7 @@ resource "google_service_account" "apply" {
 }
 
 locals {
-  apply_environments = ["production"] # or every value of apply_environments
+  apply_environments = ["production"] # or the output of apply-environment.sh --all
 }
 
 resource "google_service_account_iam_member" "apply_wif" {
@@ -410,7 +410,7 @@ MAPPING_APPLY="google.subject=assertion.repository_id,attribute.repository_id=as
 REPO_PIN="assertion.repository_id == '$REPO_ID' && assertion.repository_owner_id == '$OWNER_ID'"
 
 # Create the apply provider
-# Every apply environment: production, or each value of apply_environments.
+# Every apply environment, including the production default for unmapped leaves.
 APPLY_ENVS=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all)
 ENV_LIST=$(printf "'%s'," ${APPLY_ENVS:?apply environments not resolved}) && ENV_LIST="[${ENV_LIST%,}]"
 gcloud iam workload-identity-pools providers create-oidc "apply" \

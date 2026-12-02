@@ -1290,9 +1290,13 @@ steps:
       # Verify secrets exist in the repo (exact name match)
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 1
       # The apply identity must exist in the environment of every object-storage leaf.
-      leaves=$(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.effective | to_entries[] | select(.value == "object-storage") | .key') || exit 2
-      apply_envs=$(for leaf in $leaves; do sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$leaf" || exit 2; done | sort -u)
+      apply_envs=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" --all) || exit 2
       [ -n "$apply_envs" ] || exit 2
+      # S3-compatible state keys are real write credentials (the others are public
+      # identifiers an OIDC condition scopes): none may outlive a move elsewhere.
+      if [ "$STATE_BACKEND" = s3 ] && [ -n "$STATE_ENDPOINT" ]; then
+        sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_envs" STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY || exit $?
+      fi
       case "$STATE_BACKEND" in
         gcs)
           printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_WORKLOAD_IDENTITY_PROVIDER" || exit 1

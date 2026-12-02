@@ -18,7 +18,8 @@ if [ "$leaf" = --all ]; then
     [ -n "$leaves" ] || fail 'no object-storage leaves'
     # A mapped leaf the routing does not declare is a typo, not a choice: fail
     # rather than let its intended leaf fall back to production unnoticed.
-    unknown=$(printf '%s' "$routing" | jq -r --argjson map "${APPLY_ENVIRONMENTS-{\}}" '
+    map_json=${APPLY_ENVIRONMENTS:-'{}'}
+    unknown=$(printf '%s' "$routing" | jq -r --argjson map "$map_json" '
         (.effective | keys) as $declared
         | $map | keys[] | select(. as $k | $declared | index($k) | not)') 2>/dev/null ||
         fail 'apply_environments must map leaf slugs to environment names'
