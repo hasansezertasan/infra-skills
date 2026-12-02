@@ -7,7 +7,7 @@ allowed-tools: Read, Bash, Glob, Grep, Task
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:fca82bd7ad6ee79306f280de29852bed13dcc9e5f9a2258668b4bb2b17e281c7
-Source-Hash: blake3:99e22f9dd0e7a48ccc51bb86f6b17f962faa04b07b589184182e9d24e37d6cdb
+Source-Hash: blake3:7edc521601d53d8604e75634804c251b833789d86274b0caa2167ae000c885b8
 Schema-Version: v1
 -->
 

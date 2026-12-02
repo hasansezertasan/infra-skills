@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:20bf936597701fc7a02cad614633105aee3285c9cce943387381bedb05d76e6d
-Source-Hash: blake3:99e22f9dd0e7a48ccc51bb86f6b17f962faa04b07b589184182e9d24e37d6cdb
+Content-Hash: blake3:98e81c2f00c43c1e3193c11449731514f5ec411afa0c6482d8a5bc05b9f9060c
+Source-Hash: blake3:7edc521601d53d8604e75634804c251b833789d86274b0caa2167ae000c885b8
 Schema-Version: v1
 -->
 
@@ -520,10 +520,11 @@ data-reading policies; exclude secret-value APIs and `sts:AssumeRole` into apply
 Both role trust policies must use the GitHub OIDC audience `sts.amazonaws.com` and exact
 subjects. The plan role may allow `repo:<owner>/<repo>:pull_request` and explicitly
 listed branch subjects for dispatch; do not wildcard repository or environment subjects.
-Apply allows only `repo:<owner>/<repo>:environment:production`. GitHub's exact-main
-deployment policy is required because that environment subject does not encode the ref.
-Use repository `AWS_ROLE_ARN` for plan and a production environment override pointing
-to the separate apply role. For a dispatch gate, enforce the named triggering actor via
+Apply allows only `repo:<owner>/<repo>:environment:<name>`, one subject for each apply
+environment that `apply-environment.sh --all` lists (just `production` by default).
+GitHub's exact-main deployment policy is required on each, because that environment
+subject does not encode the ref. Use repository `AWS_ROLE_ARN` for plan and, in every
+apply environment, an override pointing to the separate apply role. For a dispatch gate, enforce the named triggering actor via
 an independently verified trust/gate mechanism; the default AWS subject does not carry it.
 
 ```yaml
@@ -537,8 +538,9 @@ an independently verified trust/gate mechanism; the default AWS subject does not
 
 There is no OIDC. Mint two keys scoped to the state bucket only: plan with Object Read only,
 apply with Object Read & Write. Store the plan pair as `STATE_ACCESS_KEY_ID` and
-`STATE_SECRET_ACCESS_KEY` at repository scope and the apply pair as production-environment
-overrides. Plan jobs run with `-lock=false`, so the read-only key never writes; apply takes the
+`STATE_SECRET_ACCESS_KEY` at repository scope and the apply pair as overrides in every
+apply environment (`apply-environment.sh --all`; just `production` by default), and
+nowhere else: `backend-identity` fails while the pair is left in any other environment. Plan jobs run with `-lock=false`, so the read-only key never writes; apply takes the
 `use_lockfile` lock.
 
 The keys are not `AWS_*`: they are passed to `terraform init` explicitly, which Terraform's S3
@@ -570,10 +572,11 @@ or permission to list storage account keys. Cloud refresh uses resource-specific
 read roles/custom actions; no secret-value APIs, write actions or apply impersonation.
 Federated credentials use audience `api://AzureADTokenExchange`, issuer
 `https://token.actions.githubusercontent.com` and exact subjects: plan PR and explicitly
-listed dispatch branches; apply `repo:<owner>/<repo>:environment:production` only.
-The exact-main production policy is mandatory here too. Store plan `AZURE_CLIENT_ID`,
-`AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` at repository scope and production overrides
-for the distinct apply principal. Inspect effective RBAC and all federated credentials.
+listed dispatch branches; apply `repo:<owner>/<repo>:environment:<name>` only, one
+federated credential per apply environment (`apply-environment.sh --all`; just
+`production` by default). The exact-main policy is mandatory on each here too. Store plan
+`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` at repository scope and, in
+every apply environment, overrides for the distinct apply principal. Inspect effective RBAC and all federated credentials.
 
 ```yaml
 - uses: azure/login@v2
