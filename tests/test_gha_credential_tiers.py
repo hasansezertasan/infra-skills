@@ -21,7 +21,8 @@ class CredentialTierTests(unittest.TestCase):
                   inventory: list[dict[str, object]] | None = None,
                   gate_status: int = 0, org_names: list[str] | None = None,
                   org_status: int = 0, owner_type: str = 'Organization',
-                  repo_status: int = 0, env_status: int = 0) -> subprocess.CompletedProcess[str]:
+                  repo_status: int = 0, env_status: int = 0,
+                  extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         manifest = (REFERENCES / 'steps.yaml').read_text()
         block = manifest.split(f'  - id: {step_id}\n', 1)[1].split('\n  - id:', 1)[0]
         match = re.search(r'^    check: \|\n((?:      .*\n|\n)+)', block, re.M)
@@ -38,7 +39,10 @@ class CredentialTierTests(unittest.TestCase):
             stub.write_text('#!/bin/sh\ncase "$*" in\n'
                             '  *"organization-secrets"*) printf "%s\\n" "$ORG_NAMES"; exit "$ORG_STATUS" ;;\n'
                             '  *".owner.type"*) printf "%s\\n" "$OWNER_TYPE" ;;\n'
+                            '  *"repos/owner/repo/environments"*) printf "%s\\n" ${ENVIRONMENTS:-production} ;;\n'
                             '  *"--env production"*) printf "%s\\n" "$ENV_NAMES"; exit "$ENV_STATUS" ;;\n'
+                            '  *"--env "*) e=$(printf "%s\\n" "$@" | sed -n "/^--env$/{n;p;}" | tr - _);'
+                            ' eval "printf \'%s\\n\' \\${ENV_NAMES_$e:-}" ;;\n'
                             '  *) printf "%s\\n" "$REPO_NAMES"; exit "$REPO_STATUS" ;;\nesac\n')
             stub.chmod(0o755)
             (root / 'README.md').write_text('fixture\n')
@@ -55,7 +59,8 @@ class CredentialTierTests(unittest.TestCase):
                                        'REPO_STATUS': str(repo_status), 'ENV_STATUS': str(env_status),
                                        'NEW_PROVIDER_SECRETS': json.dumps(inventory or []),
                                        'NEW_PROVIDER_CREDENTIALS_VERIFIED_AT': datetime.datetime.now(
-                                           datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
+                                           datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                                       **(extra_env or {})})
 
     def test_bootstrap_requires_read_repo_and_write_environment_only(self) -> None:
         cases = (
@@ -119,6 +124,25 @@ class CredentialTierTests(unittest.TestCase):
         self.assertIn('fresh-leaf-bootstrap', block)
         self.assertLess(manifest.index('  - id: backend-identity-trust\n'),
                         manifest.index('  - id: plan-cloudflare-gha\n'))
+
+
+    def test_a_write_secret_another_provider_owns_is_not_stale(self) -> None:
+        inventory = [{'name': 'WRITE_TOKEN', 'required': True, 'scope': 'apply'}]
+        # aws moved to terraform-aws; WRITE_TOKEN is still in production.
+        moved = {'APPLY_ENVIRONMENTS': '{"aws":"terraform-aws"}',
+                 'ENVIRONMENTS': 'production terraform-aws',
+                 'ENV_NAMES_terraform_aws': 'WRITE_TOKEN'}
+        stale = self.run_check('new-provider-secrets-gha', [], ['WRITE_TOKEN'], inventory,
+                               extra_env=moved)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn('WRITE_TOKEN still exists in production', stale.stderr)
+        # gcp still applies from production and declares the same apply name.
+        shared = {**moved, 'ADDITIONAL_PROVIDER_SECRETS': json.dumps([
+            {'name': 'aws', 'credential_secrets': inventory},
+            {'name': 'gcp', 'credential_secrets': inventory}])}
+        result = self.run_check('new-provider-secrets-gha', [], ['WRITE_TOKEN'], inventory,
+                                extra_env=shared)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == '__main__':

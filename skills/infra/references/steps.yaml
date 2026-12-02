@@ -3646,8 +3646,17 @@ steps:
         repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
         apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$NEW_PROVIDER") || exit 2
         apply_names=$(printf '%s' "$NEW_PROVIDER_SECRETS" | jq -r '.[] | select(.scope == "apply") | .name | ascii_upcase') || exit 2
-        # shellcheck disable=SC2086 # names are validated identifiers above
-        sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" $apply_names || exit $?
+        # A name another object-storage provider also declares for apply stays valid in
+        # that provider's environment too; only the environments no owner uses are stale.
+        for secret in $apply_names; do
+          owners=$(printf '%s' "${ADDITIONAL_PROVIDER_SECRETS:-[]}" | jq -r --arg s "$secret" '
+            .[] | select(any(.credential_secrets[]?; (.name | ascii_upcase) == $s and .scope == "apply")) | .name') || exit 2
+          allowed=$apply_env
+          for owner in $owners; do
+            allowed="$allowed $(sh "$INFRA_REFERENCES/checks/apply-environment.sh" "$owner")" || exit 2
+          done
+          sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$allowed" "$secret" || exit $?
+        done
         env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
         owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
         case "$owner_type" in
