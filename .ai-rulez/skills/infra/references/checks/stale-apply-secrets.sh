@@ -15,13 +15,15 @@ environments=$(gh api --paginate "repos/$REPO/environments" --jq '.environments[
   exit 2
 }
 # GitHub environment names ignore case, so compare lower-cased and keep the real name
-# for API calls. Read one whole name per line: names may contain spaces.
-current_lower=" $(printf '%s' "$current" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ') "
+# for API calls. Read one whole name per line: names may contain spaces. Current names
+# never do (apply-environment.sh rejects them), so they split safely into one per line.
+# shellcheck disable=SC2086
+current_lower=$(printf '%s\n' $current | tr '[:upper:]' '[:lower:]')
 status=0
 while IFS= read -r environment; do
   [ -n "$environment" ] || continue
   lower=$(printf '%s' "$environment" | tr '[:upper:]' '[:lower:]')
-  case "$current_lower" in *" $lower "*) continue ;; esac
+  if printf '%s\n' "$current_lower" | grep -Fxq -- "$lower"; then continue; fi
   left=$(gh secret list --repo "$REPO" --env "$environment" --json name -q '.[].name' 2>/dev/null) || {
     echo "CANNOT VERIFY: $environment secrets could not be read" >&2
     exit 2

@@ -2707,7 +2707,9 @@ steps:
         printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e '
           type == "array"
           and all(.[];
-            (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$"))
+            (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
+              # The Cloudflare and GitHub App names belong to those leaves alone.
+              and (ascii_upcase as $n | ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN_READ", "GH_APP_ID", "GH_APP_INSTALLATION_ID", "GH_APP_PEM", "GH_APP_READ_ID", "GH_APP_READ_INSTALLATION_ID", "GH_APP_READ_PEM"] | index($n) | not))
             and (.required | type == "boolean")
             and (.scope == "plan" or .scope == "apply"))
           and length == (map(.name | ascii_upcase) | unique | length)' \
@@ -3639,7 +3641,9 @@ steps:
       [ "${NEW_PROVIDER_CREDENTIALS_BACKEND:-}" != hcp ] || exit 1
       printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e '
         type == "array" and all(.[];
-          (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$"))
+          (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
+              # The Cloudflare and GitHub App names belong to those leaves alone.
+              and (ascii_upcase as $n | ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN_READ", "GH_APP_ID", "GH_APP_INSTALLATION_ID", "GH_APP_PEM", "GH_APP_READ_ID", "GH_APP_READ_INSTALLATION_ID", "GH_APP_READ_PEM"] | index($n) | not))
           and (.required | type == "boolean") and (.scope == "plan" or .scope == "apply"))
         and length == (map(.name | ascii_upcase) | unique | length)' >/dev/null || exit 1
       if [ "$(printf '%s' "$NEW_PROVIDER_SECRETS" | jq 'length')" -gt 0 ]; then

@@ -170,7 +170,7 @@ keep it, and the check does not count it.
 ## Apply state guard and timeouts
 
 The apply template reads `terraform state list` after initialization and refuses empty state or any read error before applying, unless first creation is explicitly authorized.
-For a truly new leaf's first creation only, set its production environment variable `TF_ALLOW_EMPTY_STATE_CLOUDFLARE` or `TF_ALLOW_EMPTY_STATE_GITHUB` to the exact string `true`, review the expected creates, then remove it after the first successful apply.
+For a truly new leaf's first creation only, set, in the leaf's apply environment (`production` unless `apply_environments` names another), the variable `TF_ALLOW_EMPTY_STATE_CLOUDFLARE` or `TF_ALLOW_EMPTY_STATE_GITHUB` to the exact string `true`, review the expected creates, then remove it after the first successful apply.
 Keep the guard and use a separate variable for each additional leaf.
 The opt-out bypasses the state-list guard because a new S3 leaf can have no state file at all; Terraform apply must still authenticate to and read its backend successfully.
 Never enable this opt-out to fix a migration or authentication failure.
@@ -458,7 +458,7 @@ Set repository secrets for the default or plan runner:
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/<project-number>/locations/global/workloadIdentityPools/gha-infra/providers/plan`
 - `GCP_SERVICE_ACCOUNT`: `tf-plan@<project-id>.iam.gserviceaccount.com`
 
-For the production apply job in `terraform-apply.yml`, configure environment secrets under the `production` environment:
+For each apply job in `terraform-apply.yml`, configure environment secrets in its apply environment (`production` unless `apply_environments` names another; with several, set them in each):
 
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/<project-number>/locations/global/workloadIdentityPools/gha-infra/providers/apply`
 - `GCP_SERVICE_ACCOUNT`: `tf-apply@<project-id>.iam.gserviceaccount.com`
@@ -587,8 +587,8 @@ URLs, trim permissions for the resources actually managed, and review manifest c
 alongside live App settings. The manifests describe provider identities, not the built-in
 Actions token that writes plan comments. See [the manifest flow](../github.md#versioned-app-manifests).
 Install only on managed repositories. Keep the plan App's `GH_APP_READ_*` credentials in
-repository secrets and the apply App's `GH_APP_*` credentials in the `production`
-environment so the apply job receives its environment-specific write identity. JSON
+repository secrets and the apply App's `GH_APP_*` credentials in the github leaf's apply
+environment (`production` by default) so the apply job receives its environment-specific write identity. JSON
 contains no keys; App creation, code exchange, and key storage remain HUMAN actions.
 Plan jobs have no environment and use read-only repository secrets:
 
@@ -611,13 +611,14 @@ updates. It does not report live drift; imports/data sources may still make API 
 All plans use `-lock=false` and may race applies; production apply refreshes and locks
 its own recomputed plan, never a branch's saved `tfplan`.
 
-Apply jobs set `environment: production` and use `CLOUDFLARE_API_TOKEN`, `GH_APP_ID`,
+Each apply job sets its leaf's apply environment (`environment: production` unless
+`apply_environments` names another) and uses `CLOUDFLARE_API_TOKEN`, `GH_APP_ID`,
 `GH_APP_INSTALLATION_ID`, `GH_APP_PEM` stored **only** there. Install with
-`gh secret set <name> --repo <owner>/<repo> --env production`. Verify the exact-main
+`gh secret set <name> --repo <owner>/<repo> --env <apply environment>`. Verify the exact-main
 policy first, then delete repository copies with `gh secret delete <name> --repo <owner>/<repo>`.
 Rotate previously branch-accessible write keys and revoke old values after validating
 the protected apply. `gh secret list --repo <owner>/<repo>` must show read names and no
-write names; `gh secret list --repo <owner>/<repo> --env production` must show write names.
+write names; `gh secret list --repo <owner>/<repo> --env <apply environment>` must show write names.
 Placement checks also inspect accessible organization secrets using
 `gh api --paginate repos/<owner>/<repo>/actions/organization-secrets`; a write-name match
 is incomplete, and an unreadable inventory is `CANNOT VERIFY`, not proof of absence.

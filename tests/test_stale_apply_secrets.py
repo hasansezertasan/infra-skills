@@ -85,5 +85,13 @@ class StaleApplySecretsTests(unittest.TestCase):
         self.assertIn('still exists in Release Candidate', result.stderr)
 
 
+    def test_a_name_equal_to_the_joined_current_list_is_still_inspected(self) -> None:
+        result = self.run_check('production terraform-github', 'GH_APP_PEM',
+                                ENVIRONMENTS='production\nterraform-github\nproduction terraform-github',
+                                SECRETS_production_terraform_github='GH_APP_PEM')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('still exists in production terraform-github', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -6,7 +6,7 @@ description: "Route infrastructure work to the correct infra-skills workflow: se
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:d4ca4a3b1b8c035d0e9e8cf2ede54424c683c62bd288b88ca35db5a60a9f978b
-Source-Hash: blake3:51d88aeffdea7a4abe256612188fceb76ea42eec728629ecb3f1872100512b9f
+Source-Hash: blake3:99e22f9dd0e7a48ccc51bb86f6b17f962faa04b07b589184182e9d24e37d6cdb
 Schema-Version: v1
 -->
 

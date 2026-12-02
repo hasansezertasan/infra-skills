@@ -145,5 +145,13 @@ class CredentialTierTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_additional_providers_cannot_claim_bootstrap_secret_names(self) -> None:
+        for reserved in ('GH_APP_PEM', 'cloudflare_api_token', 'GH_APP_READ_ID'):
+            with self.subTest(name=reserved):
+                inventory = [{'name': reserved, 'required': True, 'scope': 'apply'}]
+                self.assertEqual(self.run_check('new-provider-secrets-gha', [], [reserved.upper()],
+                                                inventory).returncode, 1)
+
+
 if __name__ == '__main__':
     unittest.main()
