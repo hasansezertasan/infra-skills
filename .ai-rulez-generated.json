@@ -1,25 +1,25 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:7edc521601d53d8604e75634804c251b833789d86274b0caa2167ae000c885b8",
+  "source_hash": "blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
       "mode": "0644"
     },
     ".claude-plugin/marketplace.json": {
-      "content_hash": "blake3:9c2e4e4bd019077ee767f63b77092844d02e52870ccbf7c748a069d9b9ef3929",
+      "content_hash": "blake3:f873e30341cc4242d9f34826ba87ee0f339236741f1f6822ad4a087c763b4743",
       "mode": "0644"
     },
     ".claude-plugin/plugin.json": {
-      "content_hash": "blake3:c0d02d0ad58d74227be63ad4b838f0052662d9981c25305b9b55be8b20f06770",
+      "content_hash": "blake3:18d4dbd2b6f594d7c17b14f5e434121f04d8e983e4916ff19da7ac6a406cb057",
       "mode": "0644"
     },
     ".codex-plugin/plugin.json": {
-      "content_hash": "blake3:ccdf0f76cbb728212f5de4405330dc51cd6a932a9cbf992efed9940a2e100624",
+      "content_hash": "blake3:1967c7ad57423af9359402913a00f32441cc089b8cecff8229e56aa1162f8f6a",
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:5d4423d86e3153233d4124521fe55d013695806d8abdac5fcd1dc96a2e9a641d",
+      "content_hash": "blake3:b00a4b874158626639b260741c00f0b993f64ffb0014615638d96c9cab58a251",
       "mode": "0644"
     },
     "skills/infra-add/SKILL.md": {
