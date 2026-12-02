@@ -163,7 +163,9 @@ condition must admit every environment in use, or be split per leaf: the GCS exa
 below take the list from `apply-environment.sh --all`, and an AWS or Azure trust policy
 needs one `repo:<owner>/<repo>:environment:<name>` subject per environment. Moving a leaf
 to another environment is not finished until its write secrets are deleted from the one
-it left; the secret checks fail while one remains in any other environment.
+it left; the secret checks fail while one remains in any other environment. The exception
+is a name another object-storage provider also declares for apply and still uses there:
+keep it, and the check does not count it.
 
 ## Apply state guard and timeouts
 

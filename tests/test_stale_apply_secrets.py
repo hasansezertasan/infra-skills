@@ -15,11 +15,11 @@ GH_STUB = r'''#!/bin/sh
 case "$*" in
   *'repos/acme/infra/environments'*)
     [ "${ENVS_FAIL:-}" = 1 ] && exit 1
-    printf '%s\n' $ENVIRONMENTS ;;
+    printf '%s\n' "$ENVIRONMENTS" ;;
   *'secret list'*)
-    env=$(printf '%s\n' "$@" | sed -n '/^--env$/{n;p;}')
+    env=$(prev=; for a; do [ "$prev" = --env ] && printf '%s' "$a"; prev=$a; done)
     [ "${SECRETS_FAIL:-}" = "$env" ] && exit 1
-    key=SECRETS_$(printf '%s' "$env" | tr '-' '_')
+    key=SECRETS_$(printf '%s' "$env" | tr -- '- ' '__')
     eval "printf '%s\n' \${$key:-}" ;;
   *) echo "unexpected gh call: $*" >&2; exit 3 ;;
 esac
@@ -36,7 +36,7 @@ class StaleApplySecretsTests(unittest.TestCase):
         (bin_dir / 'gh').chmod(0o755)
         self.env = {**os.environ, 'PATH': f'{bin_dir}{os.pathsep}{os.environ["PATH"]}',
                     'REPO': 'acme/infra',
-                    'ENVIRONMENTS': 'production terraform-github old-github',
+                    'ENVIRONMENTS': 'production\nterraform-github\nold-github',
                     'SECRETS_production': 'OTHER', 'SECRETS_terraform_github': 'GH_APP_PEM',
                     'SECRETS_old_github': ''}
 
@@ -72,6 +72,17 @@ class StaleApplySecretsTests(unittest.TestCase):
     def test_unreadable_api_cannot_verify(self) -> None:
         self.assertEqual(self.run_check('terraform-github', 'GH_APP_PEM', ENVS_FAIL='1').returncode, 2)
         self.assertEqual(self.run_check('terraform-github', 'GH_APP_PEM', SECRETS_FAIL='old-github').returncode, 2)
+
+
+    def test_names_keep_spaces_and_ignore_case(self) -> None:
+        result = self.run_check('production', 'GH_APP_PEM', ENVIRONMENTS='Production',
+                                SECRETS_Production='GH_APP_PEM')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.run_check('terraform-github', 'GH_APP_PEM',
+                                ENVIRONMENTS='terraform-github\nRelease Candidate',
+                                SECRETS_Release_Candidate='GH_APP_PEM')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('still exists in Release Candidate', result.stderr)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:eef30cc2d00ddba109ecaac101e91d30b39102692fa0deb655832516cc5c09d5",
+  "source_hash": "blake3:51d88aeffdea7a4abe256612188fceb76ea42eec728629ecb3f1872100512b9f",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -99,7 +99,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/stale-apply-secrets.sh": {
-      "content_hash": "blake3:3e5843500625e2618f4cea8c02fa121db287de7b25ebcc8459153ca1ddaa01d5",
+      "content_hash": "blake3:c9dc3e0578e8b60672e130ffe4f87abac4f4e22b1ddb00ddead8b9dadac2ead6",
       "mode": "0644"
     },
     "skills/infra/references/checks/state-transfer.sh": {
@@ -167,7 +167,7 @@
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-ci.md": {
-      "content_hash": "blake3:c324ddb41deaa29ccb44109c0b16279fdcec4a2c36263de5d7fd14035027a631",
+      "content_hash": "blake3:400874e8fd2aec8f7fbb9fdb4eca03003abe9be506590a6012200ae89dcd9f21",
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-state.md": {

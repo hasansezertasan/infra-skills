@@ -14,18 +14,25 @@ environments=$(gh api --paginate "repos/$REPO/environments" --jq '.environments[
   echo 'CANNOT VERIFY: environments could not be read' >&2
   exit 2
 }
+# GitHub environment names ignore case, so compare lower-cased and keep the real name
+# for API calls. Read one whole name per line: names may contain spaces.
+current_lower=" $(printf '%s' "$current" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ') "
 status=0
-for environment in $environments; do
-  case " $(echo $current) " in *" $environment "*) continue ;; esac
+while IFS= read -r environment; do
+  [ -n "$environment" ] || continue
+  lower=$(printf '%s' "$environment" | tr '[:upper:]' '[:lower:]')
+  case "$current_lower" in *" $lower "*) continue ;; esac
   left=$(gh secret list --repo "$REPO" --env "$environment" --json name -q '.[].name' 2>/dev/null) || {
     echo "CANNOT VERIFY: $environment secrets could not be read" >&2
     exit 2
   }
   for name do
     if printf '%s\n' "$left" | grep -Fxq "$name"; then
-      echo "UNSAFE: $name still exists in $environment; it applies from $(echo $current) now. Run: gh secret delete $name --repo $REPO --env $environment" >&2
+      echo "UNSAFE: $name still exists in $environment; it applies from $(echo $current) now. Run: gh secret delete $name --repo $REPO --env \"$environment\"" >&2
       status=1
     fi
   done
-done
+done <<ENVIRONMENTS
+$environments
+ENVIRONMENTS
 exit "$status"
