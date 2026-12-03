@@ -527,6 +527,24 @@ class LeafRoutingTests(unittest.TestCase):
                 apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
                 self.assertNotEqual(self.execute_check('workflow-routing.sh').returncode, 0)
 
+    def test_unrouted_apply_jobs_must_be_plain_block_mappings(self) -> None:
+        bodies = {
+            'flow mapping': ['    {if: false, runs-on: ubuntu-latest, steps: []}'],
+        }
+        for label, body in bodies.items():
+            with self.subTest(body=label):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                lines = apply.read_text().split('\n')
+                start = lines.index('  apply-cloudflare:')
+                end = next((i for i in range(start + 1, len(lines))
+                            if lines[i].startswith('  ') and not lines[i].startswith('   ') and lines[i].strip()),
+                           len(lines))
+                apply.write_text('\n'.join(lines[:start + 1] + body + lines[end:]))
+                completed = self.execute_check('workflow-routing.sh')
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+                self.assertIn('plain block mapping', completed.stderr)
+
     def test_unrouted_leaf_without_an_apply_job_fails(self) -> None:
         self.write_unrouted_workflows()
         apply = self.checkout / '.github/workflows/terraform-apply.yml'

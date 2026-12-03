@@ -178,6 +178,8 @@ for name in $names; do
   if [ "$apply_unrouted" = true ]; then
     # Every push to main applies every leaf: no job-level needs or if may skip one.
     printf '%s\n' "$block" | grep -Eq "^    (\\?|[\"']?(needs|if)[\"']?[[:space:]]*:)" && exit 1
+    # A flow mapping or an explicit, quoted or merge key could carry a guard unseen here.
+    printf '%s\n' "$block" | awk 'NR == 1 || /^[[:space:]]*(#|$)/ {next} !seen++ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} !/^(     |    - )/ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} END {exit !bad}' && exit 1
   else
     [ "$(printf '%s\n' "$block" | grep -c '^    needs:' || true)" = 1 ] || exit 1
     printf '%s\n' "$block" | grep -Fxq '    needs: changes' || exit 1

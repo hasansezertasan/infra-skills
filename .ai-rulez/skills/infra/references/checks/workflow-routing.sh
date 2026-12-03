@@ -184,6 +184,10 @@ for file do
             [ -n "$unrouted_job" ] || broken "$source_file lacks $prefix-$leaf"
             printf '%s\n' "$unrouted_job" | grep -Eq "^    (\\?|[\"']?(if|needs)[\"']?[[:space:]]*:)" &&
                 broken "$source_file $prefix-$leaf must not have a needs or if guard without a route step"
+            # Only a plain block mapping can be read line by line: a flow mapping (`{if: false}`),
+            # an explicit, quoted or merge key could carry a guard this check cannot see.
+            printf '%s\n' "$unrouted_job" | awk 'NR == 1 || /^[[:space:]]*(#|$)/ {next} !seen++ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} !/^(     |    - )/ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} END {exit !bad}' &&
+                broken "$source_file $prefix-$leaf must be a plain block mapping without a route step"
         fi
         slug=$(printf '%s' "$leaf" | tr '-' '_')
         case "$leaf" in cloudflare|github) variable=$slug ;; *) variable=leaf_$slug ;; esac

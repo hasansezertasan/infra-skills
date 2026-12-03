@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:c1fef0fffbb2f28c2435e5855dad0f5c077a91634b49702efa8519e95aeecd7b",
+  "source_hash": "blake3:164de5d0d26d8b8428496439f67c3b41866729f91e1c4fde1a85942ac5b77f85",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -67,7 +67,7 @@
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-workflows.sh": {
-      "content_hash": "blake3:476ddb25db41a7a9f9dc9ac6acc76621e6f5cfe8f1121e1b1bc80bdcdaf5872d",
+      "content_hash": "blake3:309aec893bba6e13ee0d1a9e7ed47dd3382d48a19d406f67da25c6feb09dcfaf",
       "mode": "0644"
     },
     "skills/infra/references/checks/hcp-apply-scope.sh": {
@@ -119,7 +119,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/workflow-routing.sh": {
-      "content_hash": "blake3:e8c6c00c223e7d3cad2c35483be71f368fdb867b1423567e5c8ab87527c9ea23",
+      "content_hash": "blake3:a46f44541a9b13a25ff1b17ac9d4373f25dd61aa7cad622d745d67a2cda90b6c",
       "mode": "0644"
     },
     "skills/infra/references/cloudflare.md": {
