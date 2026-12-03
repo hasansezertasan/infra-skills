@@ -87,6 +87,23 @@ class GcpWifLiteralsTests(unittest.TestCase):
         all_secret = workflow(('plan-gcp', secret))
         self.assertEqual(self.run_helper(all_secret, workflow(('apply-gcp', secret)), '--mixed').returncode, 1)
 
+    def test_a_hybrid_step_counts_as_mixed(self) -> None:
+        hybrid_plan = workflow(('plan-gcp', auth(PLAN, '${{ secrets.GCP_SERVICE_ACCOUNT }}')))
+        hybrid_apply = workflow(('apply-gcp', auth('${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+                                                   'a@p.iam.gserviceaccount.com')))
+        self.assertEqual(self.run_helper(hybrid_plan, hybrid_apply).returncode, 1)
+        self.assertEqual(self.run_helper(hybrid_plan, hybrid_apply, '--mixed').returncode, 0)
+        self.assertEqual(self.run_helper(hybrid_plan, hybrid_apply, '--has-literals').returncode, 0)
+        # One hybrid step on its own is mixed too, and so is a hybrid among valid literals.
+        self.assertEqual(self.run_helper(hybrid_plan, apply_file(), '--mixed').returncode, 0)
+
+    def test_has_literals_tells_a_literal_setup_from_a_secret_one(self) -> None:
+        secret = auth('${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}', '${{ secrets.GCP_SERVICE_ACCOUNT }}')
+        self.assertEqual(self.run_helper(plan_file(), apply_file(), '--has-literals').returncode, 0)
+        self.assertEqual(self.run_helper(workflow(('plan-gcp', secret)), workflow(('apply-gcp', secret)),
+                                         '--has-literals').returncode, 1)
+        self.assertEqual(self.run_helper(None, None, '--has-literals').returncode, 2)
+
     def test_plan_may_not_use_an_apply_provider_or_service_account(self) -> None:
         shared_provider = workflow(('plan-gcp', auth(APPLY, 'terraform-plan@p.iam.gserviceaccount.com')))
         self.assertEqual(self.run_helper(shared_provider, apply_file()).returncode, 1)
@@ -142,6 +159,21 @@ class KeylessBackendIdentityTests(unittest.TestCase):
 
     def test_literal_keyless_workflows_need_no_gcp_secrets(self) -> None:
         self.assertEqual(self.status(plan_file(), apply_file()), 0)
+
+    def test_hybrid_steps_fail_instead_of_falling_back_to_the_secrets(self) -> None:
+        plan = workflow(('plan-gcp', auth(PLAN, '${{ secrets.GCP_SERVICE_ACCOUNT }}')))
+        apply = workflow(('apply-gcp', auth('${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}',
+                                            'a@p.iam.gserviceaccount.com')))
+        self.assertEqual(self.status(plan, apply, self.SECRETS, self.SECRETS), 1)
+
+    def test_an_invalid_literal_setup_never_falls_back_to_the_secrets(self) -> None:
+        shared = workflow(('plan-gcp', auth(APPLY, 'terraform-apply-gcp@p.iam.gserviceaccount.com')))
+        no_account = workflow(('plan-gcp', '      - uses: google-github-actions/auth@v2\n        with:\n'
+                                           f'          workload_identity_provider: {PLAN}\n'))
+        malformed = workflow(('plan-gcp', auth('not-a-provider', 'a@p.iam.gserviceaccount.com')))
+        for bad in (shared, no_account, malformed):
+            with self.subTest(plan=bad):
+                self.assertEqual(self.status(bad, apply_file(), self.SECRETS, self.SECRETS), 1)
 
     def test_without_literals_the_secrets_are_still_required(self) -> None:
         secret = auth('${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}', '${{ secrets.GCP_SERVICE_ACCOUNT }}')

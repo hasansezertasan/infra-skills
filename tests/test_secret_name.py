@@ -65,6 +65,18 @@ class SecretNameTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(result.stdout, '')
 
+    def test_names_resolve_uppercase_because_github_stores_them_that_way(self) -> None:
+        names = json.dumps({'cloudflare_read_token': 'cf_plan', 'github_read_pem': 'Gh_Plan_Pem'})
+        self.assertEqual(self.resolve('cloudflare_read_token', names).stdout, 'CF_PLAN\n')
+        self.assertEqual(self.resolve('github_read_pem', names).stdout, 'GH_PLAN_PEM\n')
+        self.assertIn('CF_PLAN', self.resolve('--all', names).stdout.split())
+
+    def test_a_trailing_newline_does_not_pass_the_name_pattern(self) -> None:
+        for value in ('GOOD_NAME\n', 'GITHUB_\nX', 'github_x\n'):
+            with self.subTest(value=value):
+                result = self.resolve('github_write_pem', json.dumps({'github_write_pem': value}))
+                self.assertEqual((result.returncode, result.stdout), (2, ''), result.stderr)
+
     def test_unknown_key_argument_cannot_be_verified(self) -> None:
         for key in ('nope', '', 'CLOUDFLARE_API_TOKEN'):
             result = self.resolve(key, None)

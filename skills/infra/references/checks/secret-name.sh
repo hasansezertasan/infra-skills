@@ -2,6 +2,7 @@
 # Print the Actions secret (or variable) name behind a logical credential key: the key's
 # entry in the README `secret_names` map (exported as SECRET_NAMES), else the default.
 # Usage: secret-name.sh <key>, or --all for every resolved name (one per line).
+# GitHub stores names uppercased, so every resolved name is printed uppercased.
 # Keys: cloudflare_read_token cloudflare_write_token github_read_app_id
 # github_read_installation_id github_read_pem github_write_app_id
 # github_write_installation_id github_write_pem. Exit 2 = invalid config or unknown key;
@@ -19,10 +20,10 @@ resolved=$(printf '%s' "$names" | jq -ce --argjson defaults "$defaults" '
     select(type == "object"
       and all(to_entries[];
         (.key as $k | $defaults | has($k))
-        and (.value | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
+        and (.value | type == "string" and test("\\A[A-Za-z_][A-Za-z0-9_]*\\z")
           # GitHub refuses secret and variable names that start with GITHUB_.
-          and (ascii_upcase | startswith("GITHUB_") | not))))
-    | $defaults + .' 2>/dev/null) ||
+          and (ascii_upcase | test("\\AGITHUB_") | not))))
+    | ($defaults + .) | map_values(ascii_upcase)' 2>/dev/null) ||
     fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]* and not starting with GITHUB_'
 [ -n "$resolved" ] ||
     fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]* and not starting with GITHUB_'
@@ -31,7 +32,7 @@ printf '%s' "$resolved" | jq -e '[.[] | ascii_upcase] | length == (unique | leng
 # The state backends' credential names are taken: one secret cannot be both.
 backend_names='["GCP_WORKLOAD_IDENTITY_PROVIDER","GCP_SERVICE_ACCOUNT","AWS_ROLE_ARN","STATE_ACCESS_KEY_ID","STATE_SECRET_ACCESS_KEY","AZURE_CLIENT_ID","AZURE_TENANT_ID","AZURE_SUBSCRIPTION_ID"]'
 printf '%s' "$resolved" | jq -e --argjson taken "$backend_names" \
-    '[.[] | ascii_upcase] | all(. as $n | $taken | index($n) | not)' >/dev/null ||
+    '[.[] | ascii_upcase] | all(. as $n | any($taken[]; . == $n) | not)' >/dev/null ||
     fail 'secret_names may not reuse a state backend credential name'
 if [ "$want" = --all ]; then
     printf '%s' "$resolved" | jq -r '.[]'

@@ -19,6 +19,7 @@
     "skills/infra-status/SKILL.md",
     "skills/infra/SKILL.md",
     "skills/infra/references/checks/apply-environment.sh",
+    "skills/infra/references/checks/credential-context.sh",
     "skills/infra/references/checks/gcp-wif-literals.sh",
     "skills/infra/references/checks/gcp-wif-trust.sh",
     "skills/infra/references/checks/gha-apply-gate.sh",

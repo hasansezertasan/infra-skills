@@ -6,15 +6,22 @@
 # Usage: gcp-wif-literals.sh [<plan workflow> <apply workflow>]; the default is
 # .github/workflows/terraform-plan.yml and terraform-apply.yml at the repository root.
 # Exit 0 = literal keyless setup, 1 = not (secret-backed, mixed, or invalid), 2 = unreadable.
-# With --mixed as the first argument (then the same optional paths), exit 0 only when some
-# auth steps use literals and others use `${{ ... }}`, which a caller must reject rather
-# than fall back to the secrets; exit 1 when not mixed, 2 when unreadable.
+# With --has-literals as the first argument (then the same optional paths), exit 0 when ANY
+# auth step has a literal workload_identity_provider or service_account (the literal path is
+# then authoritative: a caller must run the plain check and fail on exit 1, never fall back
+# to the GCP_* secrets), 1 when no coordinate is a literal, 2 when unreadable.
+# With --mixed as the first argument, exit 0 only when some coordinates are literals and
+# others are `${{ ... }}` (each coordinate is classified separately, so one step may be
+# hybrid); exit 1 when not mixed, 2 when unreadable.
 set -eu
 LC_ALL=C; export LC_ALL
 fail() { echo "CANNOT VERIFY WIF literals: $1" >&2; exit 2; }
 no() { echo "NOT KEYLESS: $1" >&2; exit 1; }
 mode=check
-if [ "${1:-}" = --mixed ]; then mode=mixed; shift; fi
+case "${1:-}" in
+  --mixed) mode=mixed; shift ;;
+  --has-literals) mode=literals; shift ;;
+esac
 if [ "$#" = 2 ]; then
   plan=$1
   apply=$2
@@ -76,16 +83,21 @@ steps() {
 
 plan_steps=$(steps "$plan") || fail 'cannot parse the plan workflow'
 apply_steps=$(steps "$apply") || fail 'cannot parse the apply workflow'
-if [ "$mode" = mixed ]; then
+if [ "$mode" != check ]; then
   literal=0; expression=0
   while IFS='|' read -r job wip sa; do
-    [ -n "$job$wip$sa" ] || continue
-    case "$wip$sa" in *'${{'*) expression=1 ;; *) literal=1 ;; esac
+    for coordinate in "$wip" "$sa"; do
+      case "$coordinate" in
+        '') ;;
+        *'${{'*) expression=1 ;;
+        *) literal=1 ;;
+      esac
+    done
   done <<LIST
 $plan_steps
 $apply_steps
 LIST
-  [ "$literal$expression" = 11 ]
+  if [ "$mode" = literals ]; then [ "$literal" = 1 ]; else [ "$literal$expression" = 11 ]; fi
   exit $?
 fi
 [ -n "$plan_steps" ] || no 'the plan workflow has no google-github-actions/auth step'

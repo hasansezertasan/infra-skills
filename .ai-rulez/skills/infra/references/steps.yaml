@@ -1299,16 +1299,19 @@ steps:
       fi
       # gcs may be keyless with literal coordinates: every google-github-actions/auth step in
       # the plan and apply workflows names its provider and service account outright (public
-      # values), so there are no secrets to require. Workflows that are missing or secret-backed
-      # keep today's secrets requirement; a mix of literals and `${{ }}` is never accepted.
+      # values), so there are no secrets to require. The literal path is authoritative: when ANY
+      # auth coordinate is a literal, the setup must be a valid literal one (shared identity, a
+      # missing coordinate, a malformed value or a `${{ }}` mix all fail) and never falls back
+      # to the GCP_* secrets. Only workflows with no literal coordinate use the secrets path.
       keyless_literals=
       if [ "$STATE_BACKEND" = gcs ]; then
-        rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" >/dev/null 2>&1 || rc=$?
+        rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" --has-literals >/dev/null 2>&1 || rc=$?
         if [ "$rc" = 0 ]; then
+          sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" >/dev/null 2>&1 || {
+            echo 'UNSAFE: the literal GCP identity setup is invalid (shared, incomplete, malformed or mixed with secrets)' >&2
+            exit 1
+          }
           keyless_literals=1
-        else
-          rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" --mixed >/dev/null 2>&1 || rc=$?
-          [ "$rc" != 0 ] || { echo 'UNSAFE: the workflows mix literal and secret-backed GCP identities' >&2; exit 1; }
         fi
       fi
       case "$STATE_BACKEND" in
@@ -1664,9 +1667,21 @@ steps:
         User) org_secrets='' ;;
         *) exit 2 ;;
       esac
+      # Each ID's store must match the context the workflow reads it through: `vars.NAME` needs
+      # a variable, `secrets.NAME` a secret, at the job's scope (checks/credential-context.sh).
+      # A job that does not reference the name directly fails, since nothing proves it is used.
+      in_store() { # <context> <secrets> <variables> <name>
+        if [ "$1" = vars ]; then printf '%s\n' "$3" | grep -Fxq "$4"; else printf '%s\n' "$2" | grep -Fxq "$4"; fi
+      }
+      id_in_context() { # <tier> <secrets> <variables> <name>
+        rc=0; contexts=$(sh "$INFRA_REFERENCES/checks/credential-context.sh" github "$1" "$4") || rc=$?
+        [ "$rc" != 2 ] || exit 2
+        [ "$rc" = 0 ] || exit 1
+        for context in $contexts; do in_store "$context" "$2" "$3" "$4" || exit 1; done
+      }
       printf '%s\n' "$repo_secrets" | grep -Fxq "$read_pem" || exit 1
       for name in "$read_id" "$read_installation"; do
-        printf '%s\n%s\n' "$repo_secrets" "$repo_variables" | grep -Fxq "$name" || exit 1
+        id_in_context plan "$repo_secrets" "$repo_variables" "$name"
       done
       # Write secrets must live only in the apply environment. A repository variable of an
       # ID name is public, so it is no leak and does not satisfy the environment.
@@ -1676,7 +1691,7 @@ steps:
       done
       printf '%s\n' "$env_secrets" | grep -Fxq "$write_pem" || exit 1
       for name in "$write_id" "$write_installation"; do
-        printf '%s\n%s\n' "$env_secrets" "$env_variables" | grep -Fxq "$name" || exit 1
+        id_in_context apply "$env_secrets" "$env_variables" "$name"
       done
     produces: GitHub Actions secrets for GitHub App authentication
     docs: github.md

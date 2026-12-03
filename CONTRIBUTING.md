@@ -37,10 +37,10 @@ Content-Hash: blake3:…
 -->
 ```
 
-Thirty-four of the 65 have no such header — the outputs that are not Markdown:
+Thirty-five of the 66 have no such header — the outputs that are not Markdown:
 `.agents/plugins/marketplace.json`, `.claude-plugin/marketplace.json`,
 `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `package.json`, `config.md.example`, `decisions.md.example`, `steps.yaml`,
-`checks/status-check-context.sh`, `checks/apply-environment.sh`, `checks/secret-name.sh`, `checks/gcp-wif-literals.sh`, `checks/stale-apply-secrets.sh`, `checks/hcp-apply-scope.sh`, `checks/gcp-wif-trust.sh`,
+`checks/status-check-context.sh`, `checks/apply-environment.sh`, `checks/secret-name.sh`, `checks/credential-context.sh`, `checks/gcp-wif-literals.sh`, `checks/stale-apply-secrets.sh`, `checks/hcp-apply-scope.sh`, `checks/gcp-wif-trust.sh`,
 `checks/hcp-bootstrap-workspaces.sh`, `checks/leaf-cloud.sh`,
 `checks/hcp-github-app.sh`, `checks/hcp-current-plan.sh`,
 `checks/provider-requirements.sh`, `checks/gha-latest-runs.sh`,
@@ -51,7 +51,7 @@ Thirty-four of the 65 have no such header — the outputs that are not Markdown:
 `templates/terraform-apply.yml`, `templates/terraform-plan.yml`, and
 `templates/terraform-destroy.cjs` — so a missing header proves nothing.
 
-`.ai-rulez-generated.json` is the authoritative list — 65 paths today. If a file is in
+`.ai-rulez-generated.json` is the authoritative list — 67 paths today. If a file is in
 there, edit its source instead.
 
 #### What is *not* generated

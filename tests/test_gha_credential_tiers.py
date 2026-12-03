@@ -24,7 +24,9 @@ class CredentialTierTests(unittest.TestCase):
                   repo_status: int = 0, env_status: int = 0,
                   extra_env: dict[str, str] | None = None,
                   repo_vars: list[str] | None = None, env_vars: list[str] | None = None,
-                  repo_var_status: int = 0, env_var_status: int = 0) -> subprocess.CompletedProcess[str]:
+                  repo_var_status: int = 0, env_var_status: int = 0,
+                  plan_context: str = 'secrets', apply_context: str = 'secrets',
+                  github_jobs: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         manifest = (REFERENCES / 'steps.yaml').read_text()
         block = manifest.split(f'  - id: {step_id}\n', 1)[1].split('\n  - id:', 1)[0]
         match = re.search(r'^    check: \|\n((?:      .*\n|\n)+)', block, re.M)
@@ -38,6 +40,8 @@ class CredentialTierTests(unittest.TestCase):
             shutil.copy(REFERENCES / 'checks/apply-environment.sh', root / 'checks')
             shutil.copy(REFERENCES / 'checks/stale-apply-secrets.sh', root / 'checks')
             shutil.copy(REFERENCES / 'checks/secret-name.sh', root / 'checks')
+            shutil.copy(REFERENCES / 'checks/credential-context.sh', root / 'checks')
+            self.write_workflows(root, extra_env or {}, plan_context, apply_context, github_jobs)
             stub = root / 'bin/gh'
             stub.write_text('#!/bin/sh\ncase "$*" in\n'
                             '  *"variable list"*"--env "*) printf "%s\\n" "$ENV_VARS"; exit "$ENV_VAR_STATUS" ;;\n'
@@ -70,6 +74,29 @@ class CredentialTierTests(unittest.TestCase):
                                        'NEW_PROVIDER_CREDENTIALS_VERIFIED_AT': datetime.datetime.now(
                                            datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
                                        **(extra_env or {})})
+
+    def write_workflows(self, root: Path, extra_env: dict[str, str], plan_context: str,
+                        apply_context: str, github_jobs: dict[str, str] | None) -> None:
+        """The github leaf's jobs read the App IDs through the given context and the PEMs as secrets."""
+        env = {**os.environ, 'SECRET_NAMES': extra_env.get('SECRET_NAMES', '')}
+
+        def name(key: str) -> str:
+            return subprocess.run(['sh', str(REFERENCES / 'checks/secret-name.sh'), key], env=env,
+                                  capture_output=True, text=True).stdout.strip()
+
+        def job(tier: str, context: str) -> str:
+            key = 'read' if tier == 'plan' else 'write'
+            return (f'  {tier}-github:\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n'
+                    f'          ID: ${{{{ {context}.{name(f"github_{key}_app_id")} }}}}\n'
+                    f'          INSTALLATION: ${{{{ {context}.{name(f"github_{key}_installation_id")} }}}}\n'
+                    f'          PEM: ${{{{ secrets.{name(f"github_{key}_pem")} }}}}\n')
+
+        jobs = {'plan': job('plan', plan_context), 'apply': job('apply', apply_context),
+                **(github_jobs or {})}
+        workflows = root / '.github/workflows'
+        workflows.mkdir(parents=True)
+        for tier in ('plan', 'apply'):
+            (workflows / f'terraform-{tier}.yml').write_text(f'name: x\njobs:\n{jobs[tier]}')
 
     def test_bootstrap_requires_read_repo_and_write_environment_only(self) -> None:
         cases = (
@@ -174,6 +201,8 @@ class CredentialTierTests(unittest.TestCase):
                'ENVIRONMENTS': 'terraform-github terraform-cloudflare',
                'SECRET_NAMES': json.dumps(names if names is not None else self.PLAN_NAMES)}
         env.update(kwargs.pop('extra_env', {}))  # type: ignore[arg-type]
+        kwargs.setdefault('plan_context', 'vars')
+        kwargs.setdefault('apply_context', 'vars')
         return self.run_check('gh-app-gha', kwargs.pop('repo', ['GH_PLAN_APP_PEM']),  # type: ignore[arg-type]
                               kwargs.pop('env', ['GH_APP_PEM']),  # type: ignore[arg-type]
                               extra_env=env,
@@ -225,10 +254,34 @@ class CredentialTierTests(unittest.TestCase):
         # Secrets still satisfy the IDs (the default shape).
         self.assertEqual(self.paketmutfak(repo=['GH_PLAN_APP_PEM', 'GH_PLAN_APP_ID',
                                                  'GH_PLAN_APP_INSTALLATION_ID'],
-                                          repo_vars=[]).returncode, 0)
+                                          repo_vars=[], plan_context='secrets').returncode, 0)
         # Unreadable variables cannot be verified.
         self.assertEqual(self.paketmutfak(repo_var_status=1).returncode, 2)
         self.assertEqual(self.paketmutfak(env_var_status=1).returncode, 2)
+
+    def test_id_store_must_match_the_context_the_workflow_reads(self) -> None:
+        both = ['GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID']
+        # `vars.NAME` against a secret-only name resolves empty at runtime.
+        secret_only = self.paketmutfak(repo=['GH_PLAN_APP_PEM'] + both, repo_vars=[])
+        self.assertEqual(secret_only.returncode, 1, secret_only.stderr)
+        self.assertEqual(self.paketmutfak(env=['GH_APP_PEM', 'GH_APP_ID', 'GH_APP_INSTALLATION_ID'],
+                                          env_vars=[]).returncode, 1)
+        # `secrets.NAME` against a variable-only name is the same mismatch.
+        variable_only = self.paketmutfak(plan_context='secrets', apply_context='secrets')
+        self.assertEqual(variable_only.returncode, 1, variable_only.stderr)
+        # A matching store passes, and a lowercase workflow reference matches the uppercased name.
+        matching = self.paketmutfak(plan_context='secrets', apply_context='secrets',
+                                    repo=['GH_PLAN_APP_PEM'] + both, repo_vars=[],
+                                    env=['GH_APP_PEM', 'GH_APP_ID', 'GH_APP_INSTALLATION_ID'], env_vars=[])
+        self.assertEqual(matching.returncode, 0, matching.stderr)
+        # A job that never references the name cannot prove it is used.
+        self.assertEqual(self.paketmutfak(github_jobs={
+            'plan': '  plan-github:\n    steps:\n      - run: true\n'}).returncode, 1)
+
+    def test_lowercase_configured_names_match_the_uppercase_inventory(self) -> None:
+        lower = {name: value.lower() for name, value in self.PLAN_NAMES.items()}
+        result = self.paketmutfak(names=lower)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_write_app_ids_as_repository_variables_are_public_not_a_leak(self) -> None:
         # The IDs are public: a repository variable of a write name is neither a leak nor

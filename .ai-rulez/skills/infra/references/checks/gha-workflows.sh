@@ -291,8 +291,13 @@ for name in $names; do
       # (`tfplan`), so a job that holds the state keys must not upload any artifact.
       printf '%s\n' "$tier_job" | grep -Fq 'upload-artifact' && exit 1
     fi
-    variables=$(printf '%s\n' "$tier_job" | grep -Eo 'vars\.[A-Za-z_][A-Za-z0-9_]*' |
-      cut -d . -f 2 | tr '[:lower:]' '[:upper:]' || true)
+    # Variables count only as a direct `${{ vars.NAME }}`. Unlike secrets, other uses stay legal
+    # (the templates write `vars.TF_GITHUB_OWNER || ...`) but never satisfy a credential, so a
+    # quoted string such as `${{ 'vars.NAME' }}` or an unbraced `if:` is no reference. Names
+    # compare uppercased, since GitHub contexts are case-insensitive.
+    variables=$(printf '%s\n' "$tier_job" |
+      grep -Eo '\$\{\{[[:space:]]*vars\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\}\}' |
+      sed -E 's/^.*vars\.([A-Za-z0-9_]+)[[:space:]]*\}\}$/\1/' | tr '[:lower:]' '[:upper:]' || true)
     printf '%s' "$inventory" | jq -r --arg tier "$tier" '
       .[] | select(.scope == $tier and .required == true)
       | "\(.name | ascii_upcase) \(.var_ok // false)"' |
