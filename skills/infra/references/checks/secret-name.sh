@@ -19,11 +19,13 @@ resolved=$(printf '%s' "$names" | jq -ce --argjson defaults "$defaults" '
     select(type == "object"
       and all(to_entries[];
         (.key as $k | $defaults | has($k))
-        and (.value | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$"))))
+        and (.value | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
+          # GitHub refuses secret and variable names that start with GITHUB_.
+          and (ascii_upcase | startswith("GITHUB_") | not))))
     | $defaults + .' 2>/dev/null) ||
-    fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]*'
+    fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]* and not starting with GITHUB_'
 [ -n "$resolved" ] ||
-    fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]*'
+    fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]* and not starting with GITHUB_'
 printf '%s' "$resolved" | jq -e '[.[] | ascii_upcase] | length == (unique | length)' >/dev/null ||
     fail 'secret_names resolve two credentials to the same name'
 if [ "$want" = --all ]; then

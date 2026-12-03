@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:a22c7521a5158729d98c9a30533d5be085213b2c3145ca6cd14e49a0adec821f",
+  "source_hash": "blake3:2c81b0446e19248960f7ffa494954042dcfeef8820ecd78e93ca7ba6ffa8f444",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -103,7 +103,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/secret-name.sh": {
-      "content_hash": "blake3:c23ab1a224993a63ebb4f4470c0c64a331b29d74c19b9ae34d6584fa3a1525b4",
+      "content_hash": "blake3:d944d155fc8351e890120be870c65cc38e85aec461f422c3ae89b1f8bdf9e01f",
       "mode": "0644"
     },
     "skills/infra/references/checks/stale-apply-secrets.sh": {

@@ -52,7 +52,10 @@ class SecretNameTests(unittest.TestCase):
                       '{"github_write_pem":"has space"}', '{"github_write_pem":"1STARTS_WITH_DIGIT"}',
                       '{"github_write_pem":"semi;colon"}', '{"github_write_pem":7}',
                       '{"github_write_pem":"gh_app_id"}',  # collides with the default write App ID
-                      '{"cloudflare_read_token":"X","cloudflare_write_token":"x"}'):
+                      '{"cloudflare_read_token":"X","cloudflare_write_token":"x"}',
+                      # GitHub rejects secret and variable names with this prefix.
+                      '{"github_write_app_id":"GITHUB_APPLY_APP_ID"}',
+                      '{"github_write_pem":"github_pem"}'):
             with self.subTest(names=names):
                 result = self.resolve('github_write_pem', names)
                 self.assertEqual(result.returncode, 2, result.stderr)
