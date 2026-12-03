@@ -114,7 +114,9 @@ for file do
            ! grep -Eq "$key|^  (plan|apply)-$leaf:" "$scan"; then
             continue
         fi
-        if [ "$routed" = 0 ] && ! grep -Eq "(^|[^A-Za-z0-9_])$key[\"']?[[:space:]]*:" "$scan"; then
+        # A commented-out declaration is not one; look only at live lines.
+        if [ "$routed" = 0 ] &&
+           ! grep -v '^[[:space:]]*#' "$scan" | grep -Eq "(^|[^A-Za-z0-9_])$key[\"']?[[:space:]]*:"; then
             value=$expected
         else
         grep -Eq "(^|[^A-Za-z0-9_])$key[\"']?[[:space:]]*:" "$scan" ||
@@ -175,8 +177,11 @@ for file do
                 [ "$guard" = "needs.changes.outputs['$leaf'] == 'true'$suffix" ] ||
                 broken "$source_file $prefix-$leaf does not use the supported job guard"
         else
-            # An unrouted apply runs every leaf on every push: nothing may skip or defer it.
-            job_block "$prefix-$leaf" | grep -Eq '^    (if|needs)[[:space:]]*:' &&
+            # An unrouted apply runs every leaf on every push: the job must exist, and
+            # nothing may skip or defer it.
+            unrouted_job=$(job_block "$prefix-$leaf")
+            [ -n "$unrouted_job" ] || broken "$source_file lacks $prefix-$leaf"
+            printf '%s\n' "$unrouted_job" | grep -Eq '^    (if|needs)[[:space:]]*:' &&
                 broken "$source_file $prefix-$leaf must not have a needs or if guard without a route step"
         fi
         slug=$(printf '%s' "$leaf" | tr '-' '_')

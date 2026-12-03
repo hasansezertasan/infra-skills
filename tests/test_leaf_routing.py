@@ -516,6 +516,27 @@ class LeafRoutingTests(unittest.TestCase):
                 apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
                 self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
+    def test_unrouted_leaf_without_an_apply_job_fails(self) -> None:
+        self.write_unrouted_workflows()
+        apply = self.checkout / '.github/workflows/terraform-apply.yml'
+        lines = apply.read_text().split('\n')
+        start = lines.index('  apply-github:')
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith('  ') and not lines[i].startswith('   ') and lines[i].strip()), len(lines))
+        apply.write_text('\n'.join(lines[:start] + lines[end:]))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.assertIn('lacks apply-github', completed.stderr)
+
+    def test_a_commented_backend_declaration_is_not_one(self) -> None:
+        self.write_unrouted_workflows()
+        for workflow_path in (self.checkout / '.github/workflows').iterdir():
+            text = workflow_path.read_text().replace('  CLOUDFLARE_BACKEND: object-storage\n', '')
+            workflow_path.write_text(text.replace('  GITHUB_BACKEND: object-storage\n',
+                                                  '  # CLOUDFLARE_BACKEND: object-storage\n'))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_unrouted_apply_with_a_changes_job_is_ambiguous(self) -> None:
         self.write_unrouted_workflows()
         self.edit_unrouted('terraform-apply.yml', '  apply-cloudflare:\n',

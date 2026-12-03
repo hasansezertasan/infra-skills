@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:ed2c9915ff7a61ecae6496df7f57859ebb352661b29b3f1de8451b179c5305ec",
+  "source_hash": "blake3:3c89d0f2b85f3937fbfcbcabe20055e311c7d4351bb59c7f87718a690f5fd982",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -119,7 +119,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/workflow-routing.sh": {
-      "content_hash": "blake3:2df2705a6e218115ab09b808e995f05e26b166c3d4d5335f580bed0c16624cfb",
+      "content_hash": "blake3:07a9bd3541745a12c119c4d55205412f272ded38a14da417d9f7ecb49142973a",
       "mode": "0644"
     },
     "skills/infra/references/cloudflare.md": {
