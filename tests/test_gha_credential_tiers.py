@@ -227,6 +227,31 @@ class CredentialTierTests(unittest.TestCase):
             self.assertEqual(self.run_check('cf-token-gha', repo, ['CF_APPLY'], extra_env=write,
                                             org_names=leak.get('org_names')).returncode, 1)
 
+    def test_a_renamed_cloudflare_write_token_still_fails_on_a_leftover_default(self) -> None:
+        write = {'SECRET_NAMES': json.dumps({'cloudflare_write_token': 'CF_APPLY'})}
+        base = ['CLOUDFLARE_API_TOKEN_READ']
+        self.assertEqual(self.run_check('cf-token-gha', base, ['CF_APPLY'], extra_env=write).returncode, 0)
+        leftover = self.run_check('cf-token-gha', base + ['CLOUDFLARE_API_TOKEN'], ['CF_APPLY'], extra_env=write)
+        self.assertEqual(leftover.returncode, 1, leftover.stderr)
+        org = self.run_check('cf-token-gha', base, ['CF_APPLY'], extra_env=write,
+                             org_names=['CLOUDFLARE_API_TOKEN'])
+        self.assertEqual(org.returncode, 1, org.stderr)
+
+    def test_renamed_github_write_credentials_still_fail_on_leftover_defaults(self) -> None:
+        names = {**self.PLAN_NAMES, 'github_write_pem': 'GH_APPLY_PEM',
+                 'github_write_app_id': 'GH_APPLY_ID', 'github_write_installation_id': 'GH_APPLY_INST'}
+        env = ['GH_APPLY_PEM']
+        env_vars = ['GH_APPLY_ID', 'GH_APPLY_INST']
+        ok = self.paketmutfak(names=names, env=env, env_vars=env_vars)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        for leaked in ('GH_APP_PEM', 'GH_APP_ID', 'GH_APP_INSTALLATION_ID'):
+            with self.subTest(name=leaked):
+                repo = self.paketmutfak(names=names, env=env, env_vars=env_vars,
+                                        repo=['GH_PLAN_APP_PEM', leaked])
+                self.assertEqual(repo.returncode, 1, repo.stderr)
+                org = self.paketmutfak(names=names, env=env, env_vars=env_vars, org_names=[leaked])
+                self.assertEqual(org.returncode, 1, org.stderr)
+
     def test_invalid_secret_names_cannot_be_verified(self) -> None:
         for bad in ('[]', '{"nope":"X"}', '{"cloudflare_read_token":"has space"}',
                     '{"cloudflare_read_token":"CLOUDFLARE_API_TOKEN"}',

@@ -65,6 +65,15 @@ class SecretNameTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(result.stdout, '')
 
+    def test_workflow_template_variable_names_are_reserved(self) -> None:
+        # The templates already read these Actions variables for other values.
+        for taken in ('TF_GITHUB_OWNER', 'tf_github_owner', 'TF_ALLOW_EMPTY_STATE_CLOUDFLARE',
+                      'TF_ALLOW_EMPTY_STATE_GITHUB'):
+            with self.subTest(name=taken):
+                result = self.resolve('github_write_app_id', json.dumps({'github_write_app_id': taken}))
+                self.assertEqual((result.returncode, result.stdout), (2, ''), result.stderr)
+                self.assertIn('template', result.stderr)
+
     def test_names_resolve_uppercase_because_github_stores_them_that_way(self) -> None:
         names = json.dumps({'cloudflare_read_token': 'cf_plan', 'github_read_pem': 'Gh_Plan_Pem'})
         self.assertEqual(self.resolve('cloudflare_read_token', names).stdout, 'CF_PLAN\n')

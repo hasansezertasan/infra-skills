@@ -1528,7 +1528,9 @@ steps:
       - effect: Deletes any repository-level copy of the apply token left over from an earlier setup. It prints an error and changes nothing if there is none.
         run: |
           write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+          default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
           gh secret delete "$write_token" --repo "$REPO"
+          if [ "$default_write" != "$write_token" ]; then gh secret delete "$default_write" --repo "$REPO"; fi
     check: |
       sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" cloudflare || exit $?
       apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare) || exit 2
@@ -1546,6 +1548,13 @@ steps:
       printf '%s\n' "$repo_secrets" | grep -Fxq "$read_token" || exit 1
       if printf '%s\n' "$repo_secrets" | grep -Fxq "$write_token"; then exit 1; fi
       if printf '%s\n' "$org_secrets" | grep -Fxq "$write_token"; then exit 1; fi
+      # A renamed write token leaves the default name's old repository or organization copy
+      # edit-capable and unscanned: fail on it too (unless the read token now uses that name).
+      default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+      if [ "$default_write" != "$write_token" ] && [ "$default_write" != "$read_token" ]; then
+        if printf '%s\n' "$repo_secrets" | grep -Fxq "$default_write"; then exit 1; fi
+        if printf '%s\n' "$org_secrets" | grep -Fxq "$default_write"; then exit 1; fi
+      fi
       printf '%s\n' "$env_secrets" | grep -Fxq "$write_token"
     produces: read-only repository token and apply-environment-only edit token
     docs: cloudflare.md
@@ -1634,7 +1643,9 @@ steps:
         run: |
           for key in github_write_app_id github_write_installation_id github_write_pem; do
             name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
+            default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
             gh secret delete "$name" --repo "$REPO"
+            if [ "$default" != "$name" ]; then gh secret delete "$default" --repo "$REPO"; fi
           done
     run: |
       The manifests in .github/apps/ are the reviewed source of each App's permissions
@@ -1688,6 +1699,16 @@ steps:
       for name in "$write_id" "$write_installation" "$write_pem"; do
         if printf '%s\n' "$repo_secrets" | grep -Fxq "$name"; then exit 1; fi
         if printf '%s\n' "$org_secrets" | grep -Fxq "$name"; then exit 1; fi
+      done
+      # A renamed write credential leaves the default name's old repository or organization
+      # secret edit-capable and unscanned: fail on it too (unless a read name now uses it).
+      for key in github_write_app_id github_write_installation_id github_write_pem; do
+        default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
+        current=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
+        [ "$default" != "$current" ] || continue
+        for read_name in "$read_id" "$read_installation" "$read_pem"; do [ "$default" != "$read_name" ] || continue 2; done
+        if printf '%s\n' "$repo_secrets" | grep -Fxq "$default"; then exit 1; fi
+        if printf '%s\n' "$org_secrets" | grep -Fxq "$default"; then exit 1; fi
       done
       printf '%s\n' "$env_secrets" | grep -Fxq "$write_pem" || exit 1
       for name in "$write_id" "$write_installation"; do

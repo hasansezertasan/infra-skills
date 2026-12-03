@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:8c22024b6e3396bac720fac061b3e84aacbbd74d9835fd8e01866809589b279b",
+  "source_hash": "blake3:2a3228e0d560bfff47e88f6273d88bd017a96ba16341b6f39004bccd5867b3f6",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -107,7 +107,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/secret-name.sh": {
-      "content_hash": "blake3:bd022c6dcaa26c3fd45694b67d2918386e4bc4d56f7c5e9930a2a270442e130e",
+      "content_hash": "blake3:647555473895cdb88f445c51fc36fc04f1756e882a040cffd69f7d0de243ccf6",
       "mode": "0644"
     },
     "skills/infra/references/checks/stale-apply-secrets.sh": {
@@ -243,7 +243,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:ca9ad720408d0db5280d8e024cfc2ba70625858d2701380f3abd15247c12b4ba",
+      "content_hash": "blake3:ce8d446e6460d790605bb4a454d7dc8e2e0b7324bba8ee2bb68edaa0123d6946",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {

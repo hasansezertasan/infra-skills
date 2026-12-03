@@ -34,6 +34,12 @@ backend_names='["GCP_WORKLOAD_IDENTITY_PROVIDER","GCP_SERVICE_ACCOUNT","AWS_ROLE
 printf '%s' "$resolved" | jq -e --argjson taken "$backend_names" \
     '[.[] | ascii_upcase] | all(. as $n | any($taken[]; . == $n) | not)' >/dev/null ||
     fail 'secret_names may not reuse a state backend credential name'
+# The workflow templates read these Actions variables for non-credential values (for example
+# TF_GITHUB_OWNER also feeds TF_VAR_github_owner), so a credential cannot share their names.
+template_vars='["TF_GITHUB_OWNER","TF_ALLOW_EMPTY_STATE_CLOUDFLARE","TF_ALLOW_EMPTY_STATE_GITHUB"]'
+printf '%s' "$resolved" | jq -e --argjson taken "$template_vars" \
+    '[.[] | ascii_upcase] | all(. as $n | any($taken[]; . == $n) | not)' >/dev/null ||
+    fail 'secret_names may not reuse a variable name the workflow templates already read (template variable)'
 if [ "$want" = --all ]; then
     printf '%s' "$resolved" | jq -r '.[]'
     exit 0
