@@ -516,6 +516,17 @@ class LeafRoutingTests(unittest.TestCase):
                 apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
                 self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
+    def test_unrouted_apply_jobs_cannot_hide_a_guard_behind_an_explicit_or_quoted_key(self) -> None:
+        for key in ('? if\n    : ${{ false }}', '"if": false', "'needs': changes"):
+            with self.subTest(key=key):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                text = apply.read_text()
+                marker = '  apply-cloudflare:\n'
+                self.assertIn(marker, text)
+                apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
+                self.assertNotEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+
     def test_unrouted_leaf_without_an_apply_job_fails(self) -> None:
         self.write_unrouted_workflows()
         apply = self.checkout / '.github/workflows/terraform-apply.yml'
