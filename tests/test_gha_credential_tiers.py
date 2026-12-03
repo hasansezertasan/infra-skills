@@ -252,6 +252,26 @@ class CredentialTierTests(unittest.TestCase):
                 org = self.paketmutfak(names=names, env=env, env_vars=env_vars, org_names=[leaked])
                 self.assertEqual(org.returncode, 1, org.stderr)
 
+    def test_a_renamed_write_credential_still_fails_on_a_default_left_in_a_former_environment(self) -> None:
+        cf = {'SECRET_NAMES': json.dumps({'cloudflare_write_token': 'CF_APPLY'}),
+              'APPLY_ENVIRONMENTS': '{"cloudflare":"terraform-cloudflare"}',
+              'ENVIRONMENTS': 'production terraform-cloudflare',
+              'ENV_NAMES_terraform_cloudflare': 'CF_APPLY'}
+        clean = self.run_check('cf-token-gha', ['CLOUDFLARE_API_TOKEN_READ'], [], extra_env=cf)
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        stale = self.run_check('cf-token-gha', ['CLOUDFLARE_API_TOKEN_READ'], ['CLOUDFLARE_API_TOKEN'], extra_env=cf)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn('CLOUDFLARE_API_TOKEN still exists in production', stale.stderr)
+        names = {**self.PLAN_NAMES, 'github_write_pem': 'GH_APPLY_PEM',
+                 'github_write_app_id': 'GH_APPLY_ID', 'github_write_installation_id': 'GH_APPLY_INST'}
+        for leaked in ('GH_APP_PEM', 'GH_APP_ID', 'GH_APP_INSTALLATION_ID'):
+            with self.subTest(name=leaked):
+                result = self.paketmutfak(names=names, env=['GH_APPLY_PEM'], env_vars=['GH_APPLY_ID', 'GH_APPLY_INST'],
+                                          extra_env={'ENVIRONMENTS': 'legacy-apply terraform-github terraform-cloudflare',
+                                                     'ENV_NAMES_legacy_apply': leaked})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(f'{leaked} still exists in legacy-apply', result.stderr)
+
     def test_a_default_name_assigned_to_any_credential_is_not_a_legacy_leak(self) -> None:
         # GH_APP_ID is the default GitHub write App ID, but here the Cloudflare read token uses it.
         names = {**self.PLAN_NAMES, 'cloudflare_read_token': 'GH_APP_ID',

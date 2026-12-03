@@ -1546,7 +1546,14 @@ steps:
       apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare) || exit 2
       read_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_read_token) || exit 2
       write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
-      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" "$write_token" || exit $?
+      # After a rename the old default name can still sit in a former apply environment, so
+      # scan it too unless a current credential uses it.
+      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+      default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+      stale_names=$write_token
+      printf '%s\n' "$assigned" | grep -Fxq "$default_write" || stale_names="$stale_names $default_write"
+      # shellcheck disable=SC2086 # names match [A-Z0-9_]+, so they split safely
+      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" $stale_names || exit $?
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
       env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
@@ -1560,8 +1567,6 @@ steps:
       if printf '%s\n' "$org_secrets" | grep -Fxq "$write_token"; then exit 1; fi
       # A renamed write token leaves the default name's old repository or organization copy
       # edit-capable and unscanned: fail on it too (unless any resolved credential name now uses it).
-      default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
-      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
       if ! printf '%s\n' "$assigned" | grep -Fxq "$default_write"; then
         if printf '%s\n' "$repo_secrets" | grep -Fxq "$default_write"; then exit 1; fi
         if printf '%s\n' "$org_secrets" | grep -Fxq "$default_write"; then exit 1; fi
@@ -1677,7 +1682,16 @@ steps:
       write_id=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_app_id) || exit 2
       write_installation=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_installation_id) || exit 2
       write_pem=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_pem) || exit 2
-      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" "$write_id" "$write_installation" "$write_pem" || exit $?
+      # After a rename the old default names can still sit in a former apply environment, so
+      # scan them too unless a current credential uses them.
+      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+      stale_names="$write_id $write_installation $write_pem"
+      for key in github_write_app_id github_write_installation_id github_write_pem; do
+        default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
+        printf '%s\n' "$assigned" | grep -Fxq "$default" || stale_names="$stale_names $default"
+      done
+      # shellcheck disable=SC2086 # names match [A-Z0-9_]+, so they split safely
+      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" $stale_names || exit $?
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
       env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       # The App ID and installation ID are public identifiers: a variable at the same scope
@@ -1714,7 +1728,6 @@ steps:
       done
       # A renamed write credential leaves the default name's old repository or organization
       # secret edit-capable and unscanned: fail on it too (unless any resolved credential name now uses it).
-      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
       for key in github_write_app_id github_write_installation_id github_write_pem; do
         default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
         ! printf '%s\n' "$assigned" | grep -Fxq "$default" || continue
