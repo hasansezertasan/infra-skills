@@ -74,7 +74,7 @@ for file do
     fi
     if [ "$routed" = 1 ] || [ "${source_file%terraform-plan.yml}" != "$source_file" ]; then
         [ -n "$changes" ] || broken "$source_file lacks changes job"
-        printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' &&
+        printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error)[[:space:]]*:' &&
             broken "$source_file backend routing must run unconditionally"
     fi
     [ "$routed" = 0 ] || route=$(printf '%s\n' "$changes" | awk '
@@ -176,7 +176,7 @@ for file do
                 broken "$source_file $prefix-$leaf does not use the supported job guard"
         else
             # An unrouted apply runs every leaf on every push: nothing may skip or defer it.
-            job_block "$prefix-$leaf" | grep -Eq '^    (if|needs):' &&
+            job_block "$prefix-$leaf" | grep -Eq '^    (if|needs)[[:space:]]*:' &&
                 broken "$source_file $prefix-$leaf must not have a needs or if guard without a route step"
         fi
         slug=$(printf '%s' "$leaf" | tr '-' '_')

@@ -140,7 +140,7 @@ plan_events=$(section "$plan" on)
 printf '%s\n' "$plan_events" | grep -q '^  pull_request:$' || exit 1
 printf '%s\n' "$plan_events" | grep -q '^  workflow_dispatch:$' || exit 1
 changes=$(job "$plan" changes)
-printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' && exit 1
+printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error)[[:space:]]*:' && exit 1
 # A step's keys may come in any order: print the step's block with the dash turned to indent.
 filter=$(printf '%s\n' "$changes" | awk '
   function flush() { if (block ~ /(^|\n)        uses: dorny\/paths-filter@/) printf "%s", block }
@@ -177,7 +177,7 @@ for name in $names; do
   printf '%s\n' "$block" | grep -Eq '^    continue-on-error:' && exit 1
   if [ "$apply_unrouted" = true ]; then
     # Every push to main applies every leaf: no job-level needs or if may skip one.
-    printf '%s\n' "$block" | grep -Eq '^    (needs|if):' && exit 1
+    printf '%s\n' "$block" | grep -Eq '^    (needs|if)[[:space:]]*:' && exit 1
   else
     [ "$(printf '%s\n' "$block" | grep -c '^    needs:' || true)" = 1 ] || exit 1
     printf '%s\n' "$block" | grep -Fxq '    needs: changes' || exit 1

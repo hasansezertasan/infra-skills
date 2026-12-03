@@ -443,7 +443,7 @@ class LeafRoutingTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1, completed.stderr)
 
     def test_unrouted_plan_guard_may_be_a_folded_or_literal_block(self) -> None:
-        for indicator in ('>-', '|-', '>', '|2-', '>-2'):
+        for indicator in ('>-', '|-', '>', '|2-', '>-2', '>2'):
             with self.subTest(indicator=indicator):
                 self.write_unrouted_workflows()
                 folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
@@ -456,7 +456,7 @@ class LeafRoutingTests(unittest.TestCase):
                 self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
     def test_malformed_block_scalar_headers_are_not_folded(self) -> None:
-        for indicator in ('>123', '>--', '|+-', '>0'):
+        for indicator in ('>123', '>--', '|+-', '>0', '>3', '|-4'):
             with self.subTest(indicator=indicator):
                 self.write_unrouted_workflows()
                 folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
@@ -504,6 +504,17 @@ class LeafRoutingTests(unittest.TestCase):
                 self.edit_unrouted('terraform-apply.yml', '  apply-cloudflare:\n', '  apply-cloudflare:\n' + extra)
                 completed = self.execute_check('workflow-routing.sh')
                 self.assertEqual(completed.returncode, 1, completed.stderr)
+
+    def test_unrouted_apply_jobs_cannot_hide_a_guard_behind_a_spaced_key(self) -> None:
+        for key in ('if : false', 'needs : changes'):
+            with self.subTest(key=key):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                text = apply.read_text()
+                marker = '  apply-cloudflare:\n'
+                self.assertIn(marker, text)
+                apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
     def test_unrouted_apply_with_a_changes_job_is_ambiguous(self) -> None:
         self.write_unrouted_workflows()
