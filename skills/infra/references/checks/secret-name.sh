@@ -28,6 +28,11 @@ resolved=$(printf '%s' "$names" | jq -ce --argjson defaults "$defaults" '
     fail 'secret_names must map known keys to names matching [A-Za-z_][A-Za-z0-9_]* and not starting with GITHUB_'
 printf '%s' "$resolved" | jq -e '[.[] | ascii_upcase] | length == (unique | length)' >/dev/null ||
     fail 'secret_names resolve two credentials to the same name'
+# The state backends' credential names are taken: one secret cannot be both.
+backend_names='["GCP_WORKLOAD_IDENTITY_PROVIDER","GCP_SERVICE_ACCOUNT","AWS_ROLE_ARN","STATE_ACCESS_KEY_ID","STATE_SECRET_ACCESS_KEY","AZURE_CLIENT_ID","AZURE_TENANT_ID","AZURE_SUBSCRIPTION_ID"]'
+printf '%s' "$resolved" | jq -e --argjson taken "$backend_names" \
+    '[.[] | ascii_upcase] | all(. as $n | $taken | index($n) | not)' >/dev/null ||
+    fail 'secret_names may not reuse a state backend credential name'
 if [ "$want" = --all ]; then
     printf '%s' "$resolved" | jq -r '.[]'
     exit 0
