@@ -199,7 +199,8 @@ Use Workload Identity Federation / OIDC — no stored credentials:
     service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 ```
 
-See [GCP Workload Identity Federation](#gcp-workload-identity-federation) below for the complete pool and provider setup, attribute conditions, and IAM bindings.
+A keyless repository may instead write the two public values literally in the workflows
+(see [Literal keyless coordinates](#literal-keyless-coordinates)). See [GCP Workload Identity Federation](#gcp-workload-identity-federation) below for the complete pool and provider setup, attribute conditions, and IAM bindings.
 
 ### GCP Workload Identity Federation
 
@@ -463,6 +464,27 @@ For each apply job in `terraform-apply.yml`, configure environment secrets in it
 - `GCP_WORKLOAD_IDENTITY_PROVIDER`: `projects/<project-number>/locations/global/workloadIdentityPools/gha-infra/providers/apply`
 - `GCP_SERVICE_ACCOUNT`: `tf-apply@<project-id>.iam.gserviceaccount.com`
 
+#### Literal keyless coordinates
+
+The provider path and service account are public, so a repository may write them directly
+in `terraform-plan.yml` and `terraform-apply.yml` instead of storing the secrets above:
+
+```yaml
+- uses: google-github-actions/auth@v2
+  with:
+    workload_identity_provider: projects/<project-number>/locations/global/workloadIdentityPools/<pool>/providers/plan
+    service_account: terraform-plan@<project-id>.iam.gserviceaccount.com
+```
+
+`backend-identity` accepts this for `gcs` when `checks/gcp-wif-literals.sh` exits 0: every
+`google-github-actions/auth` step in both workflows gives a literal `workload_identity_provider`
+(a full `projects/.../providers/<id>` path) and `service_account` (an email), with no `${{ }}`;
+plan jobs share no provider or service account with any apply job (plan never authenticates
+as apply); and each apply job's provider must still admit only its apply environment. The
+`GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` secrets are then not required
+and are ignored. A workflow that mixes literals with `${{ secrets.GCP_* }}` fails the check:
+convert every step or none. `s3` and `azurerm` are unchanged.
+
 These identifiers are public coordinates, not write keys. The environment overrides are
 required, but trust and effective IAM enforce the boundary even if a branch learns the
 apply coordinates. Verify distinct service accounts, remove old plan objectAdmin grants,
@@ -589,7 +611,12 @@ resources. Copy the reviewed manifest templates
 URLs, trim permissions for the resources actually managed, and review manifest changes
 alongside live App settings. The manifests describe provider identities, not the built-in
 Actions token that writes plan comments. See [the manifest flow](../github.md#versioned-app-manifests).
-Install only on managed repositories. Keep the plan App's `GH_APP_READ_*` credentials in
+Install only on managed repositories. Names below are the defaults; a repository whose
+workflows use others lists them in the README `secret_names` map
+([config.md](../config.md)). The App ID and installation ID are public, so an Actions
+variable of the same name (repository for plan, the apply environment for apply) works in
+place of a secret; the private key stays a secret, and `${{ vars.NAME }}` replaces
+`${{ secrets.NAME }}` for the IDs. Keep the plan App's `GH_APP_READ_*` credentials in
 repository secrets and the apply App's `GH_APP_*` credentials in the github leaf's apply
 environment (`production` by default) so the apply job receives its environment-specific write identity. JSON
 contains no keys; App creation, code exchange, and key storage remain HUMAN actions.

@@ -5,6 +5,9 @@ For object-storage/GitHub Actions, use two scoped tokens: repository
 `CLOUDFLARE_API_TOKEN_READ` with DNS/Zone Settings Read for plan, and
 `CLOUDFLARE_API_TOKEN` with Edit only in the exact-main `production` environment for apply.
 Remove repository copies of the edit token; never reuse it for branch plans.
+Both names are defaults: the README `secret_names` map renames them through
+`cloudflare_read_token` and `cloudflare_write_token` ([config.md](config.md)); the same
+scopes apply to the renamed secrets.
 See [the credential tiers and migration](docs/object-storage-ci.md#terraform-providers).
 
 Deep dive for [Phase 2](../../infra-setup/SKILL.md) of the infra-skills:infra-setup skill. What the

@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:1e78cb3c9e6bb2ba9b682856f8f1f145603896bded5994febb0ab949229f62a0
-Source-Hash: blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4
+Content-Hash: blake3:e2d7b872cf75c6a689b600fc1b166270a3e67d1c2a5c86ae3b323ee614b17e09
+Source-Hash: blake3:a22c7521a5158729d98c9a30533d5be085213b2c3145ca6cd14e49a0adec821f
 Schema-Version: v1
 -->
 
@@ -26,7 +26,7 @@ backend: object-storage
 secrets (object-storage mode). The block holds only public identifiers.
 
 Inside the block, `# infra:customization start` and `# infra:customization end` enclose
-the fields the Skills and humans write: `leaf_backends`, `apply_environments`, `state_transfers`, `github_apps`,
+the fields the Skills and humans write: `leaf_backends`, `apply_environments`, `secret_names`, `state_transfers`, `github_apps`,
 `hcp_status_check_id` and `additional_providers`. Everything outside them is a Template
 answer, changed with the Template's own update flow. See
 [Editing the Config block](#editing-the-config-block).
@@ -107,6 +107,7 @@ config; direct the user to add the field or run `infra-setup` to record their ch
 backend: object-storage        # required: hcp | object-storage; recommended for new repos
 leaf_backends: {}               # optional map: leaf name -> hcp | object-storage
 apply_environments: {}          # optional map: leaf name -> GitHub environment for its apply job; unlisted leaves use production
+secret_names: {}                # optional map: credential key -> Actions secret/variable name; omitted keys keep the default (keys below)
 state_transfers: {}             # public HUMAN cutover evidence, keyed by migrated leaf (legacy form: docs/object-storage-state.md)
 github_apps:                    # handoff evidence when github uses Actions
   plan_app_id: ""               # public numeric ID, distinct from apply
@@ -122,6 +123,30 @@ managed_repos:                 # repos Terraform manages; first entry is the pri
   - <owner/name>
 additional_providers: []       # provider-adoption records; empty until add's new-provider flow starts
 ```
+
+`secret_names` renames the Actions credentials the object-storage checks look for, for a
+repository whose workflows already use other names. Each key is optional and defaults as
+shown; a name must match `[A-Za-z_][A-Za-z0-9_]*`, and no two resolved names may be equal
+(ignoring case). An unknown key, a bad name or a duplicate makes the checks stop with
+"cannot verify" (exit 2) rather than guess. `checks/secret-name.sh <key>` prints the resolved
+name, and `--all` prints all eight.
+
+| Key | Default | Holds | Scope |
+| --- | --- | --- | --- |
+| `cloudflare_read_token` | `CLOUDFLARE_API_TOKEN_READ` | Cloudflare plan token | repository secret |
+| `cloudflare_write_token` | `CLOUDFLARE_API_TOKEN` | Cloudflare apply token | cloudflare leaf's apply environment secret only |
+| `github_read_app_id` | `GH_APP_READ_ID` | plan App ID | repository secret or variable |
+| `github_read_installation_id` | `GH_APP_READ_INSTALLATION_ID` | plan App installation ID | repository secret or variable |
+| `github_read_pem` | `GH_APP_READ_PEM` | plan App private key | repository secret |
+| `github_write_app_id` | `GH_APP_ID` | apply App ID | github leaf's apply environment secret or variable |
+| `github_write_installation_id` | `GH_APP_INSTALLATION_ID` | apply App installation ID | github leaf's apply environment secret or variable |
+| `github_write_pem` | `GH_APP_PEM` | apply App private key | github leaf's apply environment secret only |
+
+The App ID and installation ID are public identifiers, so a repository or environment
+Actions variable of the resolved name satisfies them as well as a secret. Tokens and keys are
+secrets only. A write secret at repository or organization scope is still a leak; a
+repository variable holding a write App ID is public and is not flagged. The resolved
+names are also the ones additional providers may not reuse as credential secrets.
 
 ### HCP mode fields
 
@@ -311,6 +336,7 @@ Before running ANY step's `check` or `run`, the agent MUST:
    export LEAF_BACKENDS='<leaf_backends as compact JSON; {} when absent>'
    export STATE_TRANSFERS='<state_transfers as compact JSON; {} when absent>'
    export APPLY_ENVIRONMENTS='<apply_environments as compact JSON; {} when absent>'
+   export SECRET_NAMES='<secret_names as compact JSON; {} when absent>'
    export GITHUB_ORG=<github_org>
    export DOMAIN=<apex_domain>
    export CF_ACCOUNT_ID=<cloudflare_account_id>

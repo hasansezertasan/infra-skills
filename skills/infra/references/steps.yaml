@@ -1152,7 +1152,7 @@ steps:
     when: '[ "$HAS_OBJECT_STORAGE" = "true" ]'
     title: Configure cloud identity for backend state access
     why: GitHub Actions needs to authenticate to the state backend; the agent cannot create cloud-side federation or install secrets.
-    check_summary: The plan identity's secrets exist at repository scope and the apply identity's in every apply environment the object-storage leaves use (production unless apply_environments names others), for the configured state backend; the check lists names only, so it cannot prove the IAM behind them.
+    check_summary: For gcs with literal keyless workflows (every google-github-actions/auth step names its own provider and service account, plan never sharing one with apply) nothing is stored. Otherwise, the plan identity's secrets exist at repository scope and the apply identity's in every apply environment the object-storage leaves use (production unless apply_environments names others), for the configured state backend; the check lists names only, so it cannot prove the IAM behind them.
     cli:
       - effect: For gcs, creates a dedicated Workload Identity pool for this repository, named gha- plus its numeric repository ID so a project shared with another repository never reuses its pool or accounts, with a plan provider and an apply provider that pin the immutable repository and owner IDs, the workflow file and, for apply, the main branch and the apply environments (production unless apply_environments names others), plus the tf-plan and tf-apply service accounts; tf-apply admits only identities from those environments and tf-plan admits this repository's identities (the documented binding, which apply tokens also match). An existing pool or service account is kept and an existing provider is updated to the current conditions, so it is safe to rerun, including after a repository rename. Run it in your own terminal with your gcloud login.
         run: |
@@ -1297,10 +1297,26 @@ steps:
       if [ "$STATE_BACKEND" = s3 ] && [ -n "$STATE_ENDPOINT" ]; then
         sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_envs" STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY || exit $?
       fi
+      # gcs may be keyless with literal coordinates: every google-github-actions/auth step in
+      # the plan and apply workflows names its provider and service account outright (public
+      # values), so there are no secrets to require. Workflows that are missing or secret-backed
+      # keep today's secrets requirement; a mix of literals and `${{ }}` is never accepted.
+      keyless_literals=
+      if [ "$STATE_BACKEND" = gcs ]; then
+        rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" >/dev/null 2>&1 || rc=$?
+        if [ "$rc" = 0 ]; then
+          keyless_literals=1
+        else
+          rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" --mixed >/dev/null 2>&1 || rc=$?
+          [ "$rc" != 0 ] || { echo 'UNSAFE: the workflows mix literal and secret-backed GCP identities' >&2; exit 1; }
+        fi
+      fi
       case "$STATE_BACKEND" in
         gcs)
-          printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_WORKLOAD_IDENTITY_PROVIDER" || exit 1
-          printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_SERVICE_ACCOUNT" || exit 1
+          if [ -z "$keyless_literals" ]; then
+            printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_WORKLOAD_IDENTITY_PROVIDER" || exit 1
+            printf '%s\n' "$repo_secrets" | grep -Fxq "GCP_SERVICE_ACCOUNT" || exit 1
+          fi
           ;;
         s3)
           if [ -n "$STATE_ENDPOINT" ]; then
@@ -1320,7 +1336,7 @@ steps:
       for apply_env in $apply_envs; do
         env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 1
         case "$STATE_BACKEND" in
-          gcs) names='GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT' ;;
+          gcs) if [ -n "$keyless_literals" ]; then names=; else names='GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT'; fi ;;
           s3) if [ -n "$STATE_ENDPOINT" ]; then names='STATE_ACCESS_KEY_ID STATE_SECRET_ACCESS_KEY'; else names=AWS_ROLE_ARN; fi ;;
           azurerm) names='AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID' ;;
           *) names= ;;
@@ -1471,7 +1487,7 @@ steps:
     when: '[ "$CLOUDFLARE_BACKEND" = "object-storage" ]'
     title: Mint Cloudflare token and add as GitHub Actions secret
     why: The Terraform workflow authenticates to Cloudflare with this token.
-    check_summary: The cloudflare leaf's apply environment (production unless apply_environments names another) has the main-only gate, CLOUDFLARE_API_TOKEN_READ is a repository secret, and CLOUDFLARE_API_TOKEN exists only in that environment (not at repository or organization scope).
+    check_summary: The cloudflare leaf's apply environment (production unless apply_environments names another) has the main-only gate, the read token (CLOUDFLARE_API_TOKEN_READ unless secret_names renames it) is a repository secret, and the write token (CLOUDFLARE_API_TOKEN unless renamed) exists only in that environment (not at repository or organization scope).
     ui:
       - form: Create the read-only plan token (the value is shown once, so keep the page open until it is stored)
         url: https://dash.cloudflare.com/profile/api-tokens
@@ -1497,20 +1513,25 @@ steps:
           Zone Resources | Include, Specific zone, $DOMAIN
           Client IP filtering and TTL | leave blank
     cli:
-      - effect: Stores the plan token as the repository secret CLOUDFLARE_API_TOKEN_READ. The value comes from a hidden prompt, so run it in your own terminal.
+      - effect: Stores the plan token as the repository secret CLOUDFLARE_API_TOKEN_READ (or the name secret_names gives cloudflare_read_token). The value comes from a hidden prompt, so run it in your own terminal.
         run: |
-          gh secret set CLOUDFLARE_API_TOKEN_READ --repo "$REPO"
-      - effect: Stores the apply token as CLOUDFLARE_API_TOKEN in the cloudflare leaf's apply environment only (production unless apply_environments names another). The value comes from a hidden prompt, so run it in your own terminal.
+          read_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_read_token) || exit 2
+          gh secret set "$read_token" --repo "$REPO"
+      - effect: Stores the apply token as CLOUDFLARE_API_TOKEN (or the name secret_names gives cloudflare_write_token) in the cloudflare leaf's apply environment only (production unless apply_environments names another). The value comes from a hidden prompt, so run it in your own terminal.
         run: |
           APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare)
-          gh secret set CLOUDFLARE_API_TOKEN --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
-      - effect: Deletes any repository-level CLOUDFLARE_API_TOKEN left over from an earlier setup. It prints an error and changes nothing if there is none.
+          write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+          gh secret set "$write_token" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
+      - effect: Deletes any repository-level copy of the apply token left over from an earlier setup. It prints an error and changes nothing if there is none.
         run: |
-          gh secret delete CLOUDFLARE_API_TOKEN --repo "$REPO"
+          write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+          gh secret delete "$write_token" --repo "$REPO"
     check: |
       sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" cloudflare || exit $?
       apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare) || exit 2
-      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" CLOUDFLARE_API_TOKEN || exit $?
+      read_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_read_token) || exit 2
+      write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" "$write_token" || exit $?
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
       env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
@@ -1519,10 +1540,10 @@ steps:
         User) org_secrets='' ;; # personal repositories cannot inherit organization secrets
         *) exit 2 ;;
       esac
-      printf '%s\n' "$repo_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN_READ || exit 1
-      if printf '%s\n' "$repo_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN; then exit 1; fi
-      if printf '%s\n' "$org_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN; then exit 1; fi
-      printf '%s\n' "$env_secrets" | grep -Fxq CLOUDFLARE_API_TOKEN
+      printf '%s\n' "$repo_secrets" | grep -Fxq "$read_token" || exit 1
+      if printf '%s\n' "$repo_secrets" | grep -Fxq "$write_token"; then exit 1; fi
+      if printf '%s\n' "$org_secrets" | grep -Fxq "$write_token"; then exit 1; fi
+      printf '%s\n' "$env_secrets" | grep -Fxq "$write_token"
     produces: read-only repository token and apply-environment-only edit token
     docs: cloudflare.md
 
@@ -1537,7 +1558,7 @@ steps:
     when: '[ "$GITHUB_BACKEND" = "object-storage" ]'
     title: Configure GitHub App credentials in GitHub Actions secrets
     why: The Terraform workflow authenticates to GitHub with these App credentials.
-    check_summary: 'Both Apps'' secrets exist by name: the plan App''s three at repository scope and the apply App''s three only in the github leaf''s apply environment (production unless apply_environments names another; not at repository or organization scope).'
+    check_summary: 'Both Apps'' credentials exist by name (defaults GH_APP_READ_* and GH_APP_*; secret_names renames any): the plan App''s three at repository scope and the apply App''s three only in the github leaf''s apply environment (production unless apply_environments names another; not as a secret at repository or organization scope). The App ID and installation ID may each be a secret or an Actions variable at that scope; the private key must be a secret.'
     ui:
       - form: Create the read-only plan App, generate its key and install it (the .pem downloads once, so keep it private)
         url: https://github.com/organizations/$GITHUB_ORG/settings/apps/new
@@ -1583,26 +1604,33 @@ steps:
           mkdir -p .github/apps
           cp -n "$INFRA_REFERENCES/templates/apps/terraform-plan.json" .github/apps/terraform-plan.json
           cp -n "$INFRA_REFERENCES/templates/apps/terraform-apply.json" .github/apps/terraform-apply.json
-      - effect: Stores the plan App's three credentials as repository Actions secrets. The IDs and the key path are prompted for; the key is read from the file, so run it in your own terminal.
+      - effect: Stores the plan App's three credentials as repository Actions secrets (GH_APP_READ_ID, GH_APP_READ_INSTALLATION_ID, GH_APP_READ_PEM, or the names secret_names gives github_read_*). The IDs and the key path are prompted for; the key is read from the file, so run it in your own terminal. The two IDs are public, so an Actions variable of the same name (`gh variable set`) works instead of a secret.
         run: |
+          id_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_app_id) || exit 2
+          installation_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_installation_id) || exit 2
+          pem_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_pem) || exit 2
           printf 'Plan App ID: '; read -r app_id
-          printf %s "$app_id" | gh secret set GH_APP_READ_ID --repo "$REPO"
+          printf %s "$app_id" | gh secret set "$id_name" --repo "$REPO"
           printf 'Plan App installation ID: '; read -r installation_id
-          printf %s "$installation_id" | gh secret set GH_APP_READ_INSTALLATION_ID --repo "$REPO"
+          printf %s "$installation_id" | gh secret set "$installation_name" --repo "$REPO"
           printf 'Absolute path to the plan App private key (.pem): '; read -r pem_file
-          gh secret set GH_APP_READ_PEM --repo "$REPO" < "$pem_file"
-      - effect: Stores the apply App's three credentials in the github leaf's apply environment only (production unless apply_environments names another). Run it after that environment's main-only gate holds, in your own terminal.
+          gh secret set "$pem_name" --repo "$REPO" < "$pem_file"
+      - effect: Stores the apply App's three credentials in the github leaf's apply environment only (production unless apply_environments names another), under GH_APP_ID, GH_APP_INSTALLATION_ID, GH_APP_PEM or the names secret_names gives github_write_*. Run it after that environment's main-only gate holds, in your own terminal. The two IDs are public, so an environment variable of the same name (`gh variable set --env`) works instead of a secret; the key is always a secret.
         run: |
           APPLY_ENV=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" github)
+          id_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_app_id) || exit 2
+          installation_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_installation_id) || exit 2
+          pem_name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_pem) || exit 2
           printf 'Apply App ID: '; read -r app_id
-          printf %s "$app_id" | gh secret set GH_APP_ID --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
+          printf %s "$app_id" | gh secret set "$id_name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           printf 'Apply App installation ID: '; read -r installation_id
-          printf %s "$installation_id" | gh secret set GH_APP_INSTALLATION_ID --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
+          printf %s "$installation_id" | gh secret set "$installation_name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}"
           printf 'Absolute path to the apply App private key (.pem): '; read -r pem_file
-          gh secret set GH_APP_PEM --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}" < "$pem_file"
+          gh secret set "$pem_name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}" < "$pem_file"
       - effect: Deletes any repository-level copy of the apply App's secrets. It prints an error for each name that is not there and changes nothing.
         run: |
-          for name in GH_APP_ID GH_APP_INSTALLATION_ID GH_APP_PEM; do
+          for key in github_write_app_id github_write_installation_id github_write_pem; do
+            name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
             gh secret delete "$name" --repo "$REPO"
           done
     run: |
@@ -1617,22 +1645,38 @@ steps:
     check: |
       sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" github || exit $?
       apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" github) || exit 2
-      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" GH_APP_ID GH_APP_INSTALLATION_ID GH_APP_PEM || exit $?
+      read_id=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_app_id) || exit 2
+      read_installation=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_installation_id) || exit 2
+      read_pem=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_pem) || exit 2
+      write_id=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_app_id) || exit 2
+      write_installation=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_installation_id) || exit 2
+      write_pem=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_pem) || exit 2
+      sh "$INFRA_REFERENCES/checks/stale-apply-secrets.sh" "$apply_env" "$write_id" "$write_installation" "$write_pem" || exit $?
       repo_secrets=$(gh secret list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
       env_secrets=$(gh secret list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
+      # The App ID and installation ID are public identifiers: a variable at the same scope
+      # satisfies them. The private keys are secrets only.
+      repo_variables=$(gh variable list --repo "$REPO" --json name -q '.[].name' 2>/dev/null) || exit 2
+      env_variables=$(gh variable list --repo "$REPO" --env "$apply_env" --json name -q '.[].name' 2>/dev/null) || exit 2
       owner_type=$(gh api "repos/$REPO" --jq '.owner.type' 2>/dev/null) || exit 2
       case "$owner_type" in
         Organization) org_secrets=$(gh api --paginate "repos/$REPO/actions/organization-secrets" --jq '.secrets[].name' 2>/dev/null) || exit 2 ;;
         User) org_secrets='' ;;
         *) exit 2 ;;
       esac
-      for name in GH_APP_READ_ID GH_APP_READ_INSTALLATION_ID GH_APP_READ_PEM; do
-        printf '%s\n' "$repo_secrets" | grep -Fxq "$name" || exit 1
+      printf '%s\n' "$repo_secrets" | grep -Fxq "$read_pem" || exit 1
+      for name in "$read_id" "$read_installation"; do
+        printf '%s\n%s\n' "$repo_secrets" "$repo_variables" | grep -Fxq "$name" || exit 1
       done
-      for name in GH_APP_ID GH_APP_INSTALLATION_ID GH_APP_PEM; do
+      # Write secrets must live only in the apply environment. A repository variable of an
+      # ID name is public, so it is no leak and does not satisfy the environment.
+      for name in "$write_id" "$write_installation" "$write_pem"; do
         if printf '%s\n' "$repo_secrets" | grep -Fxq "$name"; then exit 1; fi
         if printf '%s\n' "$org_secrets" | grep -Fxq "$name"; then exit 1; fi
-        printf '%s\n' "$env_secrets" | grep -Fxq "$name" || exit 1
+      done
+      printf '%s\n' "$env_secrets" | grep -Fxq "$write_pem" || exit 1
+      for name in "$write_id" "$write_installation"; do
+        printf '%s\n%s\n' "$env_secrets" "$env_variables" | grep -Fxq "$name" || exit 1
       done
     produces: GitHub Actions secrets for GitHub App authentication
     docs: github.md
@@ -2704,12 +2748,14 @@ steps:
             and ($epoch <= now)' >/dev/null || exit 1
       fi
       if [ "$NEW_PROVIDER_BACKEND" = "object-storage" ]; then
-        printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e '
+        reserved_names=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+        reserved=$(printf '%s\n' "$reserved_names" | jq -R 'ascii_upcase' | jq -sc .) || exit 2
+        printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e --argjson reserved "$reserved" '
           type == "array"
           and all(.[];
             (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
-              # The Cloudflare and GitHub App names belong to those leaves alone.
-              and (ascii_upcase as $n | ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN_READ", "GH_APP_ID", "GH_APP_INSTALLATION_ID", "GH_APP_PEM", "GH_APP_READ_ID", "GH_APP_READ_INSTALLATION_ID", "GH_APP_READ_PEM"] | index($n) | not))
+              # The Cloudflare and GitHub App names (as secret_names resolves them) belong to those leaves alone.
+              and (ascii_upcase as $n | $reserved | index($n) | not))
             and (.required | type == "boolean")
             and (.scope == "plan" or .scope == "apply"))
           and length == (map(.name | ascii_upcase) | unique | length)' \
@@ -3639,11 +3685,13 @@ steps:
       Config block (format in config.md) using strict `YYYY-MM-DDTHH:MM:SSZ`, commit the README, and reply `done`.
     check: |
       [ "${NEW_PROVIDER_CREDENTIALS_BACKEND:-}" != hcp ] || exit 1
-      printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e '
+      reserved_names=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+      reserved=$(printf '%s\n' "$reserved_names" | jq -R 'ascii_upcase' | jq -sc .) || exit 2
+      printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e --argjson reserved "$reserved" '
         type == "array" and all(.[];
           (.name | type == "string" and test("^[A-Za-z_][A-Za-z0-9_]*$")
-              # The Cloudflare and GitHub App names belong to those leaves alone.
-              and (ascii_upcase as $n | ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_API_TOKEN_READ", "GH_APP_ID", "GH_APP_INSTALLATION_ID", "GH_APP_PEM", "GH_APP_READ_ID", "GH_APP_READ_INSTALLATION_ID", "GH_APP_READ_PEM"] | index($n) | not))
+              # The Cloudflare and GitHub App names (as secret_names resolves them) belong to those leaves alone.
+              and (ascii_upcase as $n | $reserved | index($n) | not))
           and (.required | type == "boolean") and (.scope == "plan" or .scope == "apply"))
         and length == (map(.name | ascii_upcase) | unique | length)' >/dev/null || exit 1
       if [ "$(printf '%s' "$NEW_PROVIDER_SECRETS" | jq 'length')" -gt 0 ]; then

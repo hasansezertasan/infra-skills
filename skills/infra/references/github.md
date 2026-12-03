@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:c9f1e03c8c32ed8804251264e88db2f515af5cf5d98440b1ece3789b23b6200f
-Source-Hash: blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4
+Content-Hash: blake3:13bc3745c6802029ad005b8c5cc6864e19175ac663a6ad5ccf573877ffee9d67
+Source-Hash: blake3:a22c7521a5158729d98c9a30533d5be085213b2c3145ca6cd14e49a0adec821f
 Schema-Version: v1
 -->
 
@@ -139,6 +139,10 @@ For object-storage/GitHub Actions, create a second App with only Read permission
 plan and store `GH_APP_READ_ID`, `GH_APP_READ_INSTALLATION_ID`, `GH_APP_READ_PEM` at
 repository scope. The write App's `GH_APP_ID`, `GH_APP_INSTALLATION_ID`, `GH_APP_PEM`
 belong only in the exact-main `production` environment. Remove repository copies.
+A repository using other names lists them in the README `secret_names` map (`github_read_*`,
+`github_write_*`; [config.md](config.md)). The App ID and installation ID are public
+identifiers, so an Actions variable of the resolved name (repository for plan, the apply
+environment for apply) satisfies them; the PEMs must stay secrets.
 For this apply App, upgrade Contents to R/W: GitHub requires it to return merge settings
 on refresh. Keep the separate plan App's Contents permission Read only.
 GitHub plans use `-lock=false -refresh=false`: read-only callers cannot accurately read

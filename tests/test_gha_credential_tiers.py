@@ -22,7 +22,9 @@ class CredentialTierTests(unittest.TestCase):
                   gate_status: int = 0, org_names: list[str] | None = None,
                   org_status: int = 0, owner_type: str = 'Organization',
                   repo_status: int = 0, env_status: int = 0,
-                  extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+                  extra_env: dict[str, str] | None = None,
+                  repo_vars: list[str] | None = None, env_vars: list[str] | None = None,
+                  repo_var_status: int = 0, env_var_status: int = 0) -> subprocess.CompletedProcess[str]:
         manifest = (REFERENCES / 'steps.yaml').read_text()
         block = manifest.split(f'  - id: {step_id}\n', 1)[1].split('\n  - id:', 1)[0]
         match = re.search(r'^    check: \|\n((?:      .*\n|\n)+)', block, re.M)
@@ -35,8 +37,11 @@ class CredentialTierTests(unittest.TestCase):
             (root / 'checks/gha-apply-gate.sh').write_text(f'exit {gate_status}\n')
             shutil.copy(REFERENCES / 'checks/apply-environment.sh', root / 'checks')
             shutil.copy(REFERENCES / 'checks/stale-apply-secrets.sh', root / 'checks')
+            shutil.copy(REFERENCES / 'checks/secret-name.sh', root / 'checks')
             stub = root / 'bin/gh'
             stub.write_text('#!/bin/sh\ncase "$*" in\n'
+                            '  *"variable list"*"--env "*) printf "%s\\n" "$ENV_VARS"; exit "$ENV_VAR_STATUS" ;;\n'
+                            '  *"variable list"*) printf "%s\\n" "$REPO_VARS"; exit "$REPO_VAR_STATUS" ;;\n'
                             '  *"organization-secrets"*) printf "%s\\n" "$ORG_NAMES"; exit "$ORG_STATUS" ;;\n'
                             '  *".owner.type"*) printf "%s\\n" "$OWNER_TYPE" ;;\n'
                             '  *"repos/owner/repo/environments"*) printf "%s\\n" ${ENVIRONMENTS:-production} ;;\n'
@@ -57,6 +62,10 @@ class CredentialTierTests(unittest.TestCase):
                                        'ORG_NAMES': '\n'.join(org_names or []), 'ORG_STATUS': str(org_status),
                                        'OWNER_TYPE': owner_type, 'NEW_PROVIDER': 'aws',
                                        'REPO_STATUS': str(repo_status), 'ENV_STATUS': str(env_status),
+                                       'REPO_VARS': '\n'.join(repo_vars or []),
+                                       'ENV_VARS': '\n'.join(env_vars or []),
+                                       'REPO_VAR_STATUS': str(repo_var_status),
+                                       'ENV_VAR_STATUS': str(env_var_status),
                                        'NEW_PROVIDER_SECRETS': json.dumps(inventory or []),
                                        'NEW_PROVIDER_CREDENTIALS_VERIFIED_AT': datetime.datetime.now(
                                            datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
@@ -151,6 +160,100 @@ class CredentialTierTests(unittest.TestCase):
                 inventory = [{'name': reserved, 'required': True, 'scope': 'apply'}]
                 self.assertEqual(self.run_check('new-provider-secrets-gha', [], [reserved.upper()],
                                                 inventory).returncode, 1)
+
+    # PaketMutfak-shaped configuration: renamed names, App IDs held as variables.
+    PLAN_NAMES = {'github_read_app_id': 'GH_PLAN_APP_ID',
+                  'github_read_installation_id': 'GH_PLAN_APP_INSTALLATION_ID',
+                  'github_read_pem': 'GH_PLAN_APP_PEM'}
+    LEAF_ENV = {'APPLY_ENVIRONMENTS': '{"github":"terraform-github","cloudflare":"terraform-cloudflare"}',
+                'ENV_NAMES_terraform_cloudflare': 'CLOUDFLARE_API_TOKEN'}
+
+    def paketmutfak(self, names: dict[str, str] | None = None, **kwargs: object):
+        apply_secrets = kwargs.get('env', ['GH_APP_PEM'])
+        env = {**self.LEAF_ENV, 'ENV_NAMES_terraform_github': ' '.join(apply_secrets),  # type: ignore[arg-type]
+               'ENVIRONMENTS': 'terraform-github terraform-cloudflare',
+               'SECRET_NAMES': json.dumps(names if names is not None else self.PLAN_NAMES)}
+        env.update(kwargs.pop('extra_env', {}))  # type: ignore[arg-type]
+        return self.run_check('gh-app-gha', kwargs.pop('repo', ['GH_PLAN_APP_PEM']),  # type: ignore[arg-type]
+                              kwargs.pop('env', ['GH_APP_PEM']),  # type: ignore[arg-type]
+                              extra_env=env,
+                              repo_vars=kwargs.pop('repo_vars', ['GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID']),  # type: ignore[arg-type]
+                              env_vars=kwargs.pop('env_vars', ['GH_APP_ID', 'GH_APP_INSTALLATION_ID']),  # type: ignore[arg-type]
+                              **kwargs)  # type: ignore[arg-type]
+
+    def test_cloudflare_read_token_can_be_renamed(self) -> None:
+        names = {'SECRET_NAMES': json.dumps({'cloudflare_read_token': 'CLOUDFLARE_PLAN_API_TOKEN'})}
+        ok = self.run_check('cf-token-gha', ['CLOUDFLARE_PLAN_API_TOKEN'], ['CLOUDFLARE_API_TOKEN'],
+                            extra_env=names)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        # The default name no longer satisfies the renamed requirement.
+        self.assertEqual(self.run_check('cf-token-gha', ['CLOUDFLARE_API_TOKEN_READ'],
+                                        ['CLOUDFLARE_API_TOKEN'], extra_env=names).returncode, 1)
+        write = {'SECRET_NAMES': json.dumps({'cloudflare_write_token': 'CF_APPLY'})}
+        self.assertEqual(self.run_check('cf-token-gha', ['CLOUDFLARE_API_TOKEN_READ'], ['CF_APPLY'],
+                                        extra_env=write).returncode, 0)
+        for leak in ({'repo_names': ['CLOUDFLARE_API_TOKEN_READ', 'CF_APPLY']},
+                     {'org_names': ['CF_APPLY']}):
+            repo = leak.get('repo_names', ['CLOUDFLARE_API_TOKEN_READ'])
+            self.assertEqual(self.run_check('cf-token-gha', repo, ['CF_APPLY'], extra_env=write,
+                                            org_names=leak.get('org_names')).returncode, 1)
+
+    def test_invalid_secret_names_cannot_be_verified(self) -> None:
+        for bad in ('[]', '{"nope":"X"}', '{"cloudflare_read_token":"has space"}',
+                    '{"cloudflare_read_token":"CLOUDFLARE_API_TOKEN"}',
+                    '{"github_read_pem":"gh_app_pem"}'):
+            with self.subTest(names=bad):
+                for step in ('cf-token-gha', 'gh-app-gha'):
+                    result = self.run_check(step, ['CLOUDFLARE_API_TOKEN_READ'], ['CLOUDFLARE_API_TOKEN'],
+                                            extra_env={'SECRET_NAMES': bad})
+                    self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_github_apps_accept_ids_as_variables_and_pems_as_secrets(self) -> None:
+        ok = self.paketmutfak()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        # Each ID must exist as a secret or a variable; a PEM only as a secret.
+        self.assertEqual(self.paketmutfak(repo_vars=['GH_PLAN_APP_ID']).returncode, 1)
+        self.assertEqual(self.paketmutfak(env_vars=['GH_APP_ID']).returncode, 1)
+        self.assertEqual(self.paketmutfak(repo=[], repo_vars=['GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID',
+                                                               'GH_PLAN_APP_PEM']).returncode, 1)
+        self.assertEqual(self.paketmutfak(env=[], env_vars=['GH_APP_ID', 'GH_APP_INSTALLATION_ID',
+                                                            'GH_APP_PEM']).returncode, 1)
+        # A variable at the wrong scope does not count.
+        self.assertEqual(self.paketmutfak(repo_vars=[], env_vars=['GH_APP_ID', 'GH_APP_INSTALLATION_ID',
+                                                                  'GH_PLAN_APP_ID',
+                                                                  'GH_PLAN_APP_INSTALLATION_ID']).returncode, 1)
+        # Secrets still satisfy the IDs (the default shape).
+        self.assertEqual(self.paketmutfak(repo=['GH_PLAN_APP_PEM', 'GH_PLAN_APP_ID',
+                                                 'GH_PLAN_APP_INSTALLATION_ID'],
+                                          repo_vars=[]).returncode, 0)
+        # Unreadable variables cannot be verified.
+        self.assertEqual(self.paketmutfak(repo_var_status=1).returncode, 2)
+        self.assertEqual(self.paketmutfak(env_var_status=1).returncode, 2)
+
+    def test_write_app_ids_as_repository_variables_are_public_not_a_leak(self) -> None:
+        # The IDs are public: a repository variable of a write name is neither a leak nor
+        # enough, because the apply environment must still provide them.
+        public = self.paketmutfak(repo_vars=['GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID',
+                                             'GH_APP_ID', 'GH_APP_INSTALLATION_ID'])
+        self.assertEqual(public.returncode, 0, public.stderr)
+        missing = self.paketmutfak(repo_vars=['GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID',
+                                              'GH_APP_ID', 'GH_APP_INSTALLATION_ID'], env_vars=[])
+        self.assertEqual(missing.returncode, 1)
+
+    def test_write_pem_and_secret_ids_in_repository_scope_are_still_leaks(self) -> None:
+        for leaked in ('GH_APP_PEM', 'GH_APP_ID', 'GH_APP_INSTALLATION_ID'):
+            with self.subTest(name=leaked):
+                self.assertEqual(self.paketmutfak(repo=['GH_PLAN_APP_PEM', leaked]).returncode, 1)
+                self.assertEqual(self.paketmutfak(org_names=[leaked]).returncode, 1)
+
+    def test_resolved_bootstrap_names_stay_reserved_for_additional_providers(self) -> None:
+        names = {'SECRET_NAMES': json.dumps({'cloudflare_read_token': 'CLOUDFLARE_PLAN_API_TOKEN'})}
+        inventory = [{'name': 'cloudflare_plan_api_token', 'required': True, 'scope': 'plan'}]
+        # Otherwise valid (the plan secret exists), so only the reservation can fail it.
+        self.assertEqual(self.run_check('new-provider-secrets-gha', ['CLOUDFLARE_PLAN_API_TOKEN'], [],
+                                        inventory).returncode, 0)
+        self.assertEqual(self.run_check('new-provider-secrets-gha', ['CLOUDFLARE_PLAN_API_TOKEN'], [],
+                                        inventory, extra_env=names).returncode, 1)
 
 
 if __name__ == '__main__':

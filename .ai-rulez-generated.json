@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4",
+  "source_hash": "blake3:a22c7521a5158729d98c9a30533d5be085213b2c3145ca6cd14e49a0adec821f",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -19,7 +19,7 @@
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:b00a4b874158626639b260741c00f0b993f64ffb0014615638d96c9cab58a251",
+      "content_hash": "blake3:ea1e4f6527dadd65df87a72be6dc776f3c48552e36f91c512b97b7fe5f4224f0",
       "mode": "0644"
     },
     "skills/infra-add/SKILL.md": {
@@ -50,6 +50,10 @@
       "content_hash": "blake3:d65ce9f62669f3704eb48ffbe44130bd8ed7380abf2bb4c16835694cd686410d",
       "mode": "0644"
     },
+    "skills/infra/references/checks/gcp-wif-literals.sh": {
+      "content_hash": "blake3:410ac83092d09e87c2bf45febebb14cedfb4c541749973691a6e500102fb8888",
+      "mode": "0644"
+    },
     "skills/infra/references/checks/gcp-wif-trust.sh": {
       "content_hash": "blake3:cd38aa1788b2a6ae90c5b9e2fda7d2091c081539f9df60f434b377e32326dc77",
       "mode": "0644"
@@ -63,11 +67,11 @@
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-provider-safety.sh": {
-      "content_hash": "blake3:7855fa0044f58f2fdaccab1de022d2042798ac0f40783babc3ccc89d82280e71",
+      "content_hash": "blake3:be13855bbbb7385f9eaffbbbed2488e6b943feedff1dd73ac97e687aa9bd991f",
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-workflows.sh": {
-      "content_hash": "blake3:530856b01efb2f790ae303fad0dc851f7e9f28bc73f174f6aed2bab1343a5c70",
+      "content_hash": "blake3:4e50dcd216d99b9de14bb41bd9b359fa23101b95037618a9c7a7f0e4f990c78f",
       "mode": "0644"
     },
     "skills/infra/references/checks/hcp-apply-scope.sh": {
@@ -98,6 +102,10 @@
       "content_hash": "blake3:baf060299fdcc955199c1276637cb565039da283684238350bd909d0cebc4430",
       "mode": "0644"
     },
+    "skills/infra/references/checks/secret-name.sh": {
+      "content_hash": "blake3:c23ab1a224993a63ebb4f4470c0c64a331b29d74c19b9ae34d6584fa3a1525b4",
+      "mode": "0644"
+    },
     "skills/infra/references/checks/stale-apply-secrets.sh": {
       "content_hash": "blake3:efa7abf2898ec470c4860b863fd09bb566f7c0d605cc7fe2dbd7ae760023f3ee",
       "mode": "0644"
@@ -119,11 +127,11 @@
       "mode": "0644"
     },
     "skills/infra/references/cloudflare.md": {
-      "content_hash": "blake3:f88d439fd282ddaeb976d89409c9f831026f9f58574a7be7ee2bfe835553a64b",
+      "content_hash": "blake3:9388af42e72774e514f54cc4e9007ec6820e31b0770d242b094c9cda4df42cd9",
       "mode": "0644"
     },
     "skills/infra/references/config.md": {
-      "content_hash": "blake3:1e78cb3c9e6bb2ba9b682856f8f1f145603896bded5994febb0ab949229f62a0",
+      "content_hash": "blake3:e2d7b872cf75c6a689b600fc1b166270a3e67d1c2a5c86ae3b323ee614b17e09",
       "mode": "0644"
     },
     "skills/infra/references/config.md.example": {
@@ -167,7 +175,7 @@
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-ci.md": {
-      "content_hash": "blake3:98e81c2f00c43c1e3193c11449731514f5ec411afa0c6482d8a5bc05b9f9060c",
+      "content_hash": "blake3:0e1d569a90225470e7dc79ebd3990d13a2c562e83c5df36c0baad7bcee19ee24",
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-state.md": {
@@ -195,7 +203,7 @@
       "mode": "0644"
     },
     "skills/infra/references/github.md": {
-      "content_hash": "blake3:c9f1e03c8c32ed8804251264e88db2f515af5cf5d98440b1ece3789b23b6200f",
+      "content_hash": "blake3:13bc3745c6802029ad005b8c5cc6864e19175ac663a6ad5ccf573877ffee9d67",
       "mode": "0644"
     },
     "skills/infra/references/hcp-status.md": {
@@ -215,7 +223,7 @@
       "mode": "0644"
     },
     "skills/infra/references/object-storage.md": {
-      "content_hash": "blake3:4b689882951981630f31cf5b72ba9aa6ceb2a060c92bafe5331e21cdce94a435",
+      "content_hash": "blake3:736ba50dc88c51ea0c266a7792b3514efd80c3b52595e53c03f467dc606d5616",
       "mode": "0644"
     },
     "skills/infra/references/operations.md": {
@@ -231,7 +239,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:828a246d348d7e29becab9d6d4f5fde47ec294bc680e968359658916831be7c4",
+      "content_hash": "blake3:f5e7bf333304335725dec45179ae38c5876c7df40fb1e5266ec0e02fb9babd35",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {
