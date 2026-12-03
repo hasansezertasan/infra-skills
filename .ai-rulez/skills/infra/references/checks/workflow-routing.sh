@@ -84,10 +84,14 @@ for file do
         broken "$source_file route step must run unconditionally"; }
     case "$source_file" in
       *terraform-plan.yml)
+        # A step's keys may come in any order, so find the filter by any line of
+        # its block and print the block with the list dash turned into indentation:
+        # `- id: filter` then reads like `id: filter` on its own line.
         filter=$(printf '%s\n' "$changes" | awk '
-          /^      - / {inside=($0 ~ /uses: dorny\/paths-filter@/); if (inside) count++}
-          inside {print}
-          END {if (count != 1) exit 1}
+          function flush() { if (block ~ /(^|\n)        uses: dorny\/paths-filter@/) { printf "%s", block; count++ } }
+          /^      - / {flush(); block=""; sub(/^      - /, "        ")}
+          /^      - |^        |^          / {block=block $0 "\n"}
+          END {flush(); if (count != 1) exit 1}
         ') || broken "$source_file needs one concrete PR path filter"
         printf '%s\n' "$filter" | grep -Fxq '        id: filter' || broken "$source_file lacks filter output identity"
         if printf '%s\n' "$filter" | grep -q 'predicate-quantifier:'; then

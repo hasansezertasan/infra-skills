@@ -432,6 +432,21 @@ class LeafRoutingTests(unittest.TestCase):
             self.assertNotIn('id: route', (self.checkout / '.github/workflows' / workflow_name).read_text())
         self.assertNotIn('changes:', (self.checkout / '.github/workflows/terraform-apply.yml').read_text())
 
+    def test_filter_step_keys_may_come_in_any_order(self) -> None:
+        self.write_unrouted_workflows()
+        plan = self.checkout / '.github/workflows/terraform-plan.yml'
+        lines = plan.read_text().split('\n')
+        start = next(i for i, line in enumerate(lines) if 'uses: dorny/paths-filter@' in line)
+        uses = lines[start]
+        self.assertTrue(uses.startswith('      - uses: '), uses)
+        ident = next(i for i in range(start + 1, len(lines)) if lines[i] == '        id: filter')
+        # `- id: filter` first, `uses:` after it: the same step, as YAML reads it.
+        lines[start] = '      - id: filter'
+        lines[ident] = '        ' + uses[len('      - '):]
+        plan.write_text('\n'.join(lines))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_no_hcp_leaf_may_omit_the_backend_variables(self) -> None:
         self.write_unrouted_workflows()
         for workflow_path in (self.checkout / '.github/workflows').iterdir():
