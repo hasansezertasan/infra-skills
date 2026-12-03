@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:4e79ea3967a28dfdc4179bd3f323000b58f775c2ab9e11f032c74030ef910dc5
-Source-Hash: blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4
+Content-Hash: blake3:ef7ca6bfe34d266663c2a6b6c37d44c1b82c646e5f9d184d84f82c19bc48d6d3
+Source-Hash: blake3:988ece116d200a9f1e67c97b0f143cb8d786512f7e9f65abde7481be9a0a49e0
 Schema-Version: v1
 -->
 
@@ -65,7 +65,9 @@ the repository default. Reload the complete inventory after config changes; expo
 Status, import, add and prune select execution for their target leaf with the same map.
 Before accepting Actions evidence, run `checks/workflow-routing.sh` to verify static
 workflow literals agree with effective config. A mismatch is red; unreadable agreement
-is unknown. Neither permits a migration or an apply to proceed.
+is unknown. Neither permits a migration or an apply to proceed. With no HCP leaf the check
+needs no route step, because there is nothing to route; it then passes on the plan
+workflow's path filter and fork guard plus the absence of `hcp` routing.
 
 Immediately after a credential-establishing member turns green, refresh config's selected
 credential exports before evaluating the next member, even if its operation is not yet green. The selected implementation

@@ -15,6 +15,8 @@ job_block() {
     ' "$normalized"
 }
 routing=$(sh "${INFRA_REFERENCES:?}/checks/leaf-routing.sh") || exit 2
+has_hcp=$(printf '%s' "$routing" | jq -r '.has_hcp') || exit 2
+case "$has_hcp" in true|false) ;; *) exit 2 ;; esac
 pairs='cloudflare:CLOUDFLARE_BACKEND github:GITHUB_BACKEND'
 for provider in $(printf '%s' "$routing" | jq -r '.effective | keys[] | select(. != "cloudflare" and . != "github")'); do
     key=LEAF_$(printf '%s' "$provider" | tr '[:lower:]-' '[:upper:]_')_BACKEND
@@ -42,18 +44,44 @@ for file do
         /^[[:space:]]*<</ {exit 1}
         /(^|[[:space:]:,\{\[])[&*][a-zA-Z_]/ {exit 1}
     ' "$scan" || fail "$source_file uses unsupported environment syntax"
+    # No leaf routes to HCP and no route step exists: there is nothing to route, so the
+    # route step, the per-leaf *_BACKEND variables and the apply `changes` job are not
+    # required. A route step that is present is still verified in full.
+    routed=1
+    if [ "$has_hcp" = false ] && ! grep -Eq '^        id: route[[:space:]]*$' "$scan"; then
+        routed=0
+        # Fail closed on stray routing that would send a leaf to HCP, or disagree with config.
+        awk '
+            /^[[:space:]]*#/ {next}
+            match($0, /(^|[^A-Za-z0-9_])[A-Za-z0-9_]*_BACKEND["\047]?[[:space:]]*:/) {
+                line=$0; sub(/^.*_BACKEND["\047]?[[:space:]]*:[[:space:]]*/, "", line)
+                sub(/[[:space:]]+#.*$/, "", line); sub(/[[:space:]]*$/, "", line)
+                gsub(/^["\047]|["\047]$/, "", line)
+                if (line == "hcp") exit 1
+                key=$0; sub(/^[[:space:]]*/, "", key); sub(/["\047]?[[:space:]]*:.*$/, "", key)
+                if (key ~ /^(CLOUDFLARE|GITHUB|LEAF_[A-Z0-9_]+)_BACKEND$/ && line != "object-storage") exit 2
+            }
+        ' "$scan" || {
+            rc=$?
+            [ "$rc" = 1 ] && broken "$source_file routes a leaf to hcp although no leaf is HCP-routed"
+            broken "$source_file has a *_BACKEND value that is not the effective object-storage literal"
+        }
+    fi
     changes=$(job_block changes)
-    [ -n "$changes" ] || broken "$source_file lacks changes job"
-    printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' &&
-        broken "$source_file backend routing must run unconditionally"
-    route=$(printf '%s\n' "$changes" | awk '
+    if [ "$routed" = 1 ] || [ "${source_file%terraform-plan.yml}" != "$source_file" ]; then
+        [ -n "$changes" ] || broken "$source_file lacks changes job"
+        printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' &&
+            broken "$source_file backend routing must run unconditionally"
+    fi
+    [ "$routed" = 0 ] || route=$(printf '%s\n' "$changes" | awk '
         /^      - / {if (found) print block; block=""; found=0}
         {block=block $0 "\n"}
         /^        id: route[[:space:]]*$/ {found=1; count++}
         END {if (found) printf "%s", block; if (count != 1) exit 1}
     ') || broken "$source_file needs one route step in changes"
-    printf '%s\n' "$route" | grep -Eq '^        (if|continue-on-error):' &&
-        broken "$source_file route step must run unconditionally"
+    [ "$routed" = 0 ] ||
+    { printf '%s\n' "$route" | grep -Eq '^        (if|continue-on-error):' &&
+        broken "$source_file route step must run unconditionally"; }
     case "$source_file" in
       *terraform-plan.yml)
         filter=$(printf '%s\n' "$changes" | awk '
@@ -78,6 +106,9 @@ for file do
            ! grep -Eq "$key|^  (plan|apply)-$leaf:" "$scan"; then
             continue
         fi
+        if [ "$routed" = 0 ] && ! grep -Eq "(^|[^A-Za-z0-9_])$key[\"']?[[:space:]]*:" "$scan"; then
+            value=$expected
+        else
         grep -Eq "(^|[^A-Za-z0-9_])$key[\"']?[[:space:]]*:" "$scan" ||
             broken "$source_file is missing $key"
         value=$(awk -v key="$key" '
@@ -92,12 +123,14 @@ for file do
             }
             END { if (count != 1 || bad) exit 1; print value }
         ' "$scan") || fail "$source_file must declare $key exactly once in its top-level env"
+        fi
         # Bare or simply quoted literals are supported, never expressions.
         case "$value" in "'$expected'"|\""$expected"\"|"$expected") ;; *)
             echo "BROKEN workflow routing: $source_file $key=$value; effective config requires $expected" >&2
             exit 1 ;;
         esac
         # Verify the supported execution wiring, not merely decorative literals.
+        if [ "$routed" = 1 ]; then
         output=$(printf '%s\n' "$changes" | awk -v leaf="$leaf" '
             /^    outputs:/ {inside=1; next}
             /^    [^[:space:]]/ {inside=0}
@@ -106,23 +139,32 @@ for file do
         [ "$output" = "      $leaf: \${{ steps.route.outputs$accessor }}" ] || {
             echo "BROKEN workflow routing: $source_file $leaf output bypasses route" >&2; exit 1;
         }
+        fi
         case "$source_file" in
             *terraform-plan.yml) prefix=plan; suffix=" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)" ;;
             *) prefix=apply; suffix='' ;;
         esac
         guard=$(job_block "$prefix-$leaf" | awk '/^    if:/ {sub(/^    if: /, ""); print}')
+        if [ "$routed" = 1 ]; then
         [ -n "$guard" ] || broken "$source_file is missing $prefix-$leaf guard"
         [ "$guard" = "needs.changes.outputs$accessor == 'true'$suffix" ] ||
             broken "$source_file $prefix-$leaf does not use the supported routed job guard"
+        elif [ "$prefix" = plan ]; then
+            # Without a route step the fork guard is still required on every plan job.
+            [ -n "$guard" ] || broken "$source_file is missing $prefix-$leaf guard"
+            case "$guard" in *"$suffix") ;; *) broken "$source_file $prefix-$leaf lacks the fork guard" ;; esac
+        fi
         slug=$(printf '%s' "$leaf" | tr '-' '_')
         case "$leaf" in cloudflare|github) variable=$slug ;; *) variable=leaf_$slug ;; esac
         changed=${key%_BACKEND}_CHANGED
-        if [ "$prefix" = apply ]; then
+        if [ "$routed" = 0 ]; then
+            :
+        elif [ "$prefix" = apply ]; then
             change_input="          $changed: 'true'"
         else
             change_input="          $changed: \${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs$accessor }}"
         fi
-        printf '%s\n' "$route" | grep -Fxq "$change_input" ||
+        [ "$routed" = 0 ] || printf '%s\n' "$route" | grep -Fxq "$change_input" ||
             broken "$source_file route lacks $changed input"
         if [ "$prefix" = plan ] && [ "$expected" = object-storage ]; then
             paths=$(printf '%s\n' "$filter" | awk -v leaf="$leaf" '
@@ -169,6 +211,7 @@ for file do
         emissions="$emissions$emission
 "
     done
+    [ "$routed" = 1 ] || continue
     route_run=$(printf '%s\n' "$route" | awk '
         /^      - / {route=0; run=0}
         /^        id: route[[:space:]]*$/ {route=1; count++}

@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:4b689882951981630f31cf5b72ba9aa6ceb2a060c92bafe5331e21cdce94a435
-Source-Hash: blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4
+Content-Hash: blake3:08840a8015c4d6623c6c295a30d3e92cb869cbbc3d74852f85502bef527e0cff
+Source-Hash: blake3:988ece116d200a9f1e67c97b0f143cb8d786512f7e9f65abde7481be9a0a49e0
 Schema-Version: v1
 -->
 
@@ -31,6 +31,9 @@ Keep HCP leaves in validation but out of credential-bearing runner execution. Se
 top-level `CLOUDFLARE_BACKEND`/`GITHUB_BACKEND` in both workflows to the effective config
 values in the same reviewed cutover PR. Verify with `checks/workflow-routing.sh` before
 accepting evidence; the template's object-storage defaults do not resolve config.
+A repository with no HCP leaf may omit the route step, the literals and the apply
+`changes` job; the check then verifies the plan path filter and fork guard and rejects any
+`hcp` routing instead (see [object-storage-state](docs/object-storage-state.md)).
 For additional providers, extend change routing, job conditions and the aggregate to
 the entry's effective backend. Add a top-level static route literal named after the
 uppercase slug with hyphens replaced by underscores, prefixed with `LEAF_` and followed

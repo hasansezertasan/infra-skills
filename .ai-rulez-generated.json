@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:90dbd6c7ee3ddf7ce6cac93e32185867a22c25a71029a2c3ae2b535de2326ed4",
+  "source_hash": "blake3:988ece116d200a9f1e67c97b0f143cb8d786512f7e9f65abde7481be9a0a49e0",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -115,7 +115,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/workflow-routing.sh": {
-      "content_hash": "blake3:362a753c03285e6ffea288063d9ff8398ad5134b7b02b8872315ad716501757f",
+      "content_hash": "blake3:81eb7806fdbbcb33e6122f2f10914fe8e30b234b7a7e5ce8ddf291af9e9c87b3",
       "mode": "0644"
     },
     "skills/infra/references/cloudflare.md": {
@@ -171,7 +171,7 @@
       "mode": "0644"
     },
     "skills/infra/references/docs/object-storage-state.md": {
-      "content_hash": "blake3:f1d1b328421f84325ddc69ccd71a64896c945d53ae3bb05052f930a1eaa1d21b",
+      "content_hash": "blake3:1ef243ced0e972a73396ccab0722b340db37915dac4997bee46085198124abca",
       "mode": "0644"
     },
     "skills/infra/references/docs/prune.md": {
@@ -215,7 +215,7 @@
       "mode": "0644"
     },
     "skills/infra/references/object-storage.md": {
-      "content_hash": "blake3:4b689882951981630f31cf5b72ba9aa6ceb2a060c92bafe5331e21cdce94a435",
+      "content_hash": "blake3:08840a8015c4d6623c6c295a30d3e92cb869cbbc3d74852f85502bef527e0cff",
       "mode": "0644"
     },
     "skills/infra/references/operations.md": {
@@ -223,7 +223,7 @@
       "mode": "0644"
     },
     "skills/infra/references/protocol.md": {
-      "content_hash": "blake3:4e79ea3967a28dfdc4179bd3f323000b58f775c2ab9e11f032c74030ef910dc5",
+      "content_hash": "blake3:ef7ca6bfe34d266663c2a6b6c37d44c1b82c646e5f9d184d84f82c19bc48d6d3",
       "mode": "0644"
     },
     "skills/infra/references/status.md": {
@@ -231,7 +231,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:828a246d348d7e29becab9d6d4f5fde47ec294bc680e968359658916831be7c4",
+      "content_hash": "blake3:8efc667650fbf70346a11eccc475eb502efbe96638171b2f022e723bcf309d1f",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {
