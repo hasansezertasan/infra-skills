@@ -2808,7 +2808,10 @@ steps:
             and ($epoch <= now)' >/dev/null || exit 1
       fi
       if [ "$NEW_PROVIDER_BACKEND" = "object-storage" ]; then
-        reserved_names=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+        # The defaults stay reserved after a rename: gh-app-gha and cf-token-gha treat a leftover
+        # default as a leaked credential and their cleanup deletes it.
+        reserved_names=$({ sh "$INFRA_REFERENCES/checks/secret-name.sh" --all &&
+          SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" --all; }) || exit 2
         reserved=$(printf '%s\n' "$reserved_names" | jq -R 'ascii_upcase' | jq -sc .) || exit 2
         printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e --argjson reserved "$reserved" '
           type == "array"
@@ -3751,7 +3754,10 @@ steps:
       Config block (format in config.md) using strict `YYYY-MM-DDTHH:MM:SSZ`, commit the README, and reply `done`.
     check: |
       [ "${NEW_PROVIDER_CREDENTIALS_BACKEND:-}" != hcp ] || exit 1
-      reserved_names=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+      # The defaults stay reserved after a rename: gh-app-gha and cf-token-gha treat a leftover
+      # default as a leaked credential and their cleanup deletes it.
+      reserved_names=$({ sh "$INFRA_REFERENCES/checks/secret-name.sh" --all &&
+        SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" --all; }) || exit 2
       reserved=$(printf '%s\n' "$reserved_names" | jq -R 'ascii_upcase' | jq -sc .) || exit 2
       printf '%s' "$NEW_PROVIDER_SECRETS" | jq -e --argjson reserved "$reserved" '
         type == "array" and all(.[];

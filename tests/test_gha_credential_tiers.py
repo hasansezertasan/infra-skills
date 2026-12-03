@@ -151,6 +151,17 @@ class CredentialTierTests(unittest.TestCase):
             self.assertEqual(self.run_check('new-provider-secrets-gha', ['READ_TOKEN'], ['WRITE_TOKEN'],
                                             invalid).returncode, 1)
 
+    def test_additional_providers_cannot_take_a_renamed_credentials_default_name(self) -> None:
+        inventory = [{'name': 'GH_APP_PEM', 'required': True, 'scope': 'plan'},
+                     {'name': 'WRITE_TOKEN', 'required': True, 'scope': 'apply'}]
+        renamed = {'SECRET_NAMES': json.dumps({'github_write_pem': 'CUSTOM_GH_PEM'})}
+        result = self.run_check('new-provider-secrets-gha', ['GH_APP_PEM'], ['WRITE_TOKEN'], inventory,
+                                extra_env=renamed)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        manifest = (REFERENCES / 'steps.yaml').read_text()
+        decision = manifest.split('  - id: new-provider-decision\n', 1)[1].split('\n  - id:', 1)[0]
+        self.assertIn("SECRET_NAMES='{}' sh \"$INFRA_REFERENCES/checks/secret-name.sh\" --all", decision)
+
     def test_backend_iam_review_cannot_be_skipped_by_legacy_secret_names(self) -> None:
         manifest = (REFERENCES / 'steps.yaml').read_text()
         block = manifest.split('  - id: backend-identity-trust\n', 1)[1].split('\n  - id:', 1)[0]
