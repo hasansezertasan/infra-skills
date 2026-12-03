@@ -11,16 +11,16 @@ Pi fields of `package.json` are generated from
 skill — and editing them is silently undone by the next `npm run generate`.
 
 Before editing any file under those paths, check `.ai-rulez-generated.json`. If the path
-is listed (63 are), edit its source under `.ai-rulez/` instead, then run `npm run generate`.
+is listed (64 are), edit its source under `.ai-rulez/` instead, then run `npm run generate`.
 
 Most generated files carry an `AI-RULEZ :: GENERATED FILE — DO NOT EDIT` header, but
-**32 of the 63 do not** — every non-Markdown output, because a Markdown comment is not
+**33 of the 64 do not** — every non-Markdown output, because a Markdown comment is not
 valid in them: the JSON manifests (`marketplace.json`, `plugin.json`),
 `config.md.example`, `decisions.md.example`, `steps.yaml`, shell checks
 (`apply-environment.sh`, `gcp-wif-trust.sh`, `gha-apply-gate.sh`, `gha-latest-runs.sh`, `hcp-apply-scope.sh`,
 `hcp-bootstrap-workspaces.sh`, `hcp-github-app.sh`, `hcp-current-plan.sh`, `leaf-cloud.sh`,
 `provider-requirements.sh`, `stale-apply-secrets.sh`, `status-check-context.sh`, `gha-provider-safety.sh`,
-`leaf-routing.sh`, `workflow-routing.sh`, `gha-workflows.sh`, `state-transfer.sh`,
+`leaf-routing.sh`, `workflow-routing.sh`, `gha-workflows.sh`, `job-if.awk`, `state-transfer.sh`,
 `template-contract.sh`), the pinned Copier requirements (`copier-requirements.txt`), App manifests
 (`templates/apps/terraform-plan.json`, `templates/apps/terraform-apply.json`),
 and the YAML workflow templates

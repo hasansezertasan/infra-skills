@@ -44,11 +44,12 @@ for file do
         /^[[:space:]]*<</ {exit 1}
         /(^|[[:space:]:,\{\[])[&*][a-zA-Z_]/ {exit 1}
     ' "$scan" || fail "$source_file uses unsupported environment syntax"
-    # No leaf routes to HCP and no route step exists: there is nothing to route, so the
-    # route step, the per-leaf *_BACKEND variables and the apply `changes` job are not
-    # required. A route step that is present is still verified in full.
+    # No leaf routes to HCP and no route step exists (any key order): there is nothing to
+    # route, so the route step, the per-leaf *_BACKEND variables and the apply `changes`
+    # job are not required. A route step that is present is still verified in full.
     routed=1
-    if [ "$has_hcp" = false ] && ! grep -Eq '^        id: route[[:space:]]*$' "$scan"; then
+    if [ "$has_hcp" = false ] && \
+       ! sed 's/^      - /        /' "$scan" | grep -Eq '^        id: route[[:space:]]*$'; then
         routed=0
         # Fail closed on stray routing that would send a leaf to HCP, or disagree with config.
         awk '
@@ -68,13 +69,16 @@ for file do
         }
     fi
     changes=$(job_block changes)
+    if [ "$routed" = 0 ] && [ "${source_file%terraform-plan.yml}" = "$source_file" ] && [ -n "$changes" ]; then
+        broken "$source_file has a changes job but no route step; unrouted applies run every leaf on every push"
+    fi
     if [ "$routed" = 1 ] || [ "${source_file%terraform-plan.yml}" != "$source_file" ]; then
         [ -n "$changes" ] || broken "$source_file lacks changes job"
         printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' &&
             broken "$source_file backend routing must run unconditionally"
     fi
     [ "$routed" = 0 ] || route=$(printf '%s\n' "$changes" | awk '
-        /^      - / {if (found) print block; block=""; found=0}
+        /^      - / {if (found) print block; block=""; found=0; sub(/^      - /, "        ")}
         {block=block $0 "\n"}
         /^        id: route[[:space:]]*$/ {found=1; count++}
         END {if (found) printf "%s", block; if (count != 1) exit 1}
@@ -143,20 +147,37 @@ for file do
         [ "$output" = "      $leaf: \${{ steps.route.outputs$accessor }}" ] || {
             echo "BROKEN workflow routing: $source_file $leaf output bypasses route" >&2; exit 1;
         }
+        elif [ "${source_file%terraform-plan.yml}" != "$source_file" ]; then
+        # Unrouted: a workflow_dispatch run has no path filter, so it must plan every leaf.
+        output=$(printf '%s\n' "$changes" | awk -v leaf="$leaf" '
+            /^    outputs:/ {inside=1; next}
+            /^    [^[:space:]]/ {inside=0}
+            inside && $0 ~ "^      " leaf ":" {print}
+        ')
+        [ "$output" = "      $leaf: \${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs$accessor == 'true' }}" ] ||
+            [ "$output" = "      $leaf: \${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs['$leaf'] == 'true' }}" ] || {
+            echo "BROKEN workflow routing: $source_file $leaf output must be workflow_dispatch || steps.filter.outputs" >&2; exit 1;
+        }
         fi
         case "$source_file" in
             *terraform-plan.yml) prefix=plan; suffix=" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)" ;;
             *) prefix=apply; suffix='' ;;
         esac
-        guard=$(job_block "$prefix-$leaf" | awk '/^    if:/ {sub(/^    if: /, ""); print}')
+        guard=$(job_block "$prefix-$leaf" | awk -f "${INFRA_REFERENCES:?}/checks/job-if.awk")
         if [ "$routed" = 1 ]; then
         [ -n "$guard" ] || broken "$source_file is missing $prefix-$leaf guard"
         [ "$guard" = "needs.changes.outputs$accessor == 'true'$suffix" ] ||
             broken "$source_file $prefix-$leaf does not use the supported routed job guard"
         elif [ "$prefix" = plan ]; then
-            # Without a route step the fork guard is still required on every plan job.
+            # Without a route step the exact routed guard (fork guard included) is still required.
             [ -n "$guard" ] || broken "$source_file is missing $prefix-$leaf guard"
-            case "$guard" in *"$suffix") ;; *) broken "$source_file $prefix-$leaf lacks the fork guard" ;; esac
+            [ "$guard" = "needs.changes.outputs$accessor == 'true'$suffix" ] ||
+                [ "$guard" = "needs.changes.outputs['$leaf'] == 'true'$suffix" ] ||
+                broken "$source_file $prefix-$leaf does not use the supported job guard"
+        else
+            # An unrouted apply runs every leaf on every push: nothing may skip or defer it.
+            job_block "$prefix-$leaf" | grep -Eq '^    (if|needs):' &&
+                broken "$source_file $prefix-$leaf must not have a needs or if guard without a route step"
         fi
         slug=$(printf '%s' "$leaf" | tr '-' '_')
         case "$leaf" in cloudflare|github) variable=$slug ;; *) variable=leaf_$slug ;; esac
