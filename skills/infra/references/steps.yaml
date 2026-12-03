@@ -3123,6 +3123,12 @@ steps:
          variables and LEAF_<SLUG>_CHANGED inputs for additional leaves, even digit-leading names.
          Use bracket expression access for digit-leading output keys, e.g.
          needs.changes.outputs['1password'] and steps.route.outputs['1password'].
+         When no leaf is HCP-routed (`has_hcp` false) and the workflows have no route step,
+         there is nothing to route: `checks/workflow-routing.sh` then needs no route step, no
+         per-leaf *_BACKEND literal and no apply `changes` job. It still requires the plan
+         `changes` job with its PR path filter, the fork guard on every plan job, and the
+         aggregate. Add the leaf's filter, job and aggregate entries; add a literal only if
+         the workflows already carry them, and never one that says hcp.
       9. Copy the saved-plan destructive guard and its read-only PR permission to the new apply job;
          inspect that same tfplan and apply it, never compute another plan after the guard
       10. Copy destructive JSON extraction and prominent plan-comment reporting to the new plan job

@@ -45,7 +45,7 @@ Thirty-five of the 66 have no such header — the outputs that are not Markdown:
 `checks/hcp-github-app.sh`, `checks/hcp-current-plan.sh`,
 `checks/provider-requirements.sh`, `checks/gha-latest-runs.sh`,
 `checks/gha-provider-safety.sh`, `checks/gha-apply-gate.sh`,
-`checks/leaf-routing.sh`, `checks/workflow-routing.sh`, `checks/gha-workflows.sh`, `checks/state-transfer.sh`,
+`checks/leaf-routing.sh`, `checks/workflow-routing.sh`, `checks/gha-workflows.sh`, `checks/job-if.awk`, `checks/state-transfer.sh`,
 `checks/template-contract.sh`, `copier-requirements.txt`,
 `templates/apps/terraform-plan.json`, `templates/apps/terraform-apply.json`,
 `templates/terraform-apply.yml`, `templates/terraform-plan.yml`, and

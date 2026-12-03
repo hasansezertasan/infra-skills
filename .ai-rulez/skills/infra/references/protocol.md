@@ -58,7 +58,9 @@ the repository default. Reload the complete inventory after config changes; expo
 Status, import, add and prune select execution for their target leaf with the same map.
 Before accepting Actions evidence, run `checks/workflow-routing.sh` to verify static
 workflow literals agree with effective config. A mismatch is red; unreadable agreement
-is unknown. Neither permits a migration or an apply to proceed.
+is unknown. Neither permits a migration or an apply to proceed. With no HCP leaf the check
+needs no route step, because there is nothing to route; it then passes on the plan
+workflow's path filter and fork guard plus the absence of `hcp` routing.
 
 Immediately after a credential-establishing member turns green, refresh config's selected
 credential exports before evaluating the next member, even if its operation is not yet green. The selected implementation

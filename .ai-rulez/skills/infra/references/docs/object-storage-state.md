@@ -476,6 +476,15 @@ their `<LEAF>_BACKEND` literals, jobs, filters and aggregate checks following th
 Additional-provider literals use a shell-safe `LEAF_` prefix, such as
 `LEAF_GCP_BACKEND` or `LEAF_1PASSWORD_BACKEND`; bootstrap literals keep their shipped names.
 The workflow-routing check verifies literal agreement and refuses ambiguous overrides.
+When `checks/leaf-routing.sh` reports no HCP leaf (`has_hcp` false) and a workflow has no
+route step, there is nothing to route, so the check does not require the route step, the
+per-leaf `*_BACKEND` literals or an apply `changes` job. It still fails closed: any
+`*_BACKEND` value of `hcp` is BROKEN, a routing literal that is present must equal
+`object-storage`, unreadable routing or unsupported syntax stays unknown (exit 2), and the
+plan workflow still needs its unconditional `changes` job with one concrete PR path
+filter, the fork guard on each plan job, each leaf's required filter paths and the
+aggregate. A route step that is present is verified in full, and a repository with at least
+one HCP leaf needs the route step exactly as before.
 Shared-module/config changes must still fan out to all migrated leaves.
 Retain HCP required contexts for leaves still on HCP; replace only the migrated leaf's context and keep `plan` required alongside the remaining HCP checks.
 Remove each migrated workspace's VCS connection after its merge, and defer shared credential cleanup until the last dependent leaf is cut over.

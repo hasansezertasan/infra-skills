@@ -43,6 +43,16 @@ for file in "$plan" "$apply"; do
   [ "$(grep -Ec '^jobs:[[:space:]]*$' "$file" || true)" = 1 ] || exit 1
 done
 sh "$INFRA_REFERENCES/checks/workflow-routing.sh" || exit $?
+# With no HCP leaf and no route step (any key order) a workflow is unrouted: workflow-routing.sh
+# has verified its filter outputs and plan guards exactly, and every leaf runs without a gate.
+has_hcp=$(sh "$INFRA_REFERENCES/checks/leaf-routing.sh" | jq -r '.has_hcp') || exit 2
+unrouted() {
+  [ "$has_hcp" = false ] || return 1
+  ! tr -d '\r' < "$1" | sed 's/^      - /        /' | grep -Eq '^        id: route[[:space:]]*$'
+}
+plan_unrouted=false; apply_unrouted=false
+! unrouted "$plan" || plan_unrouted=true
+! unrouted "$apply" || apply_unrouted=true
 section() {
   awk -v key="$2" '
     {sub(/\r$/, "")}
@@ -130,10 +140,13 @@ plan_events=$(section "$plan" on)
 printf '%s\n' "$plan_events" | grep -q '^  pull_request:$' || exit 1
 printf '%s\n' "$plan_events" | grep -q '^  workflow_dispatch:$' || exit 1
 changes=$(job "$plan" changes)
-printf '%s\n' "$changes" | grep -Eq '^    (if|needs|continue-on-error):' && exit 1
+printf '%s\n' "$changes" | grep -Eq "^    (\\?|[\"']?(if|needs|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
+# A step's keys may come in any order: print the step's block with the dash turned to indent.
 filter=$(printf '%s\n' "$changes" | awk '
-  /^      - / {inside=($0 ~ /uses: dorny\/paths-filter@/)}
-  inside {print}
+  function flush() { if (block ~ /(^|\n)        uses: dorny\/paths-filter@/) printf "%s", block }
+  /^      - / {flush(); block=""; sub(/^      - /, "        ")}
+  /^      - |^        |^          / {block=block $0 "\n"}
+  END {flush()}
 ')
 [ "$(printf '%s\n' "$filter" | grep -c '^        id: filter$' || true)" = 1 ] || exit 1
 [ "$(printf '%s\n' "$filter" | grep -c '^        if:' || true)" = 1 ] || exit 1
@@ -162,12 +175,19 @@ for name in $names; do
   printf '%s\n' "$block" | grep -Fxq "    environment: $apply_env" || exit 1
   apply_step=$(printf '%s\n' "$block" | step 'Terraform Apply')
   printf '%s\n' "$block" | grep -Eq '^    continue-on-error:' && exit 1
-  [ "$(printf '%s\n' "$block" | grep -c '^    needs:' || true)" = 1 ] || exit 1
-  printf '%s\n' "$block" | grep -Fxq '    needs: changes' || exit 1
-  condition="    if: needs.changes.outputs.$leaf == 'true'"
-  bracket="    if: needs.changes.outputs['$leaf'] == 'true'"
-  printf '%s\n' "$block" | grep -Fxq "$condition" ||
-    printf '%s\n' "$block" | grep -Fxq "$bracket" || exit 1
+  if [ "$apply_unrouted" = true ]; then
+    # Every push to main applies every leaf: no job-level needs or if may skip one.
+    printf '%s\n' "$block" | grep -Eq "^    (\\?|[\"']?(needs|if)[\"']?[[:space:]]*:)" && exit 1
+    # A flow mapping or an explicit, quoted or merge key could carry a guard unseen here.
+    printf '%s\n' "$block" | awk 'NR == 1 || /^[[:space:]]*(#|$)/ {next} !seen++ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} !/^(     |    - )/ && !/^    [A-Za-z][A-Za-z0-9_-]*:([[:space:]]|$)/ {bad=1} END {exit !bad}' && exit 1
+  else
+    [ "$(printf '%s\n' "$block" | grep -c '^    needs:' || true)" = 1 ] || exit 1
+    printf '%s\n' "$block" | grep -Fxq '    needs: changes' || exit 1
+    condition="    if: needs.changes.outputs.$leaf == 'true'"
+    bracket="    if: needs.changes.outputs['$leaf'] == 'true'"
+    printf '%s\n' "$block" | grep -Fxq "$condition" ||
+      printf '%s\n' "$block" | grep -Fxq "$bracket" || exit 1
+  fi
   printf '%s\n' "$apply_step" | grep -Eq '^        (if|continue-on-error):' && exit 1
   [ "$(printf '%s\n' "$block" | grep -Fc '      - name: Terraform Apply')" = 1 ] || exit 1
   guard=$(printf '%s\n' "$block" | step "Refuse to apply a commit that is not main's tip")
@@ -309,14 +329,23 @@ for name in $names; do
   done
   [ "$(printf '%s\n' "$plan_job" | grep -c '^    needs:' || true)" = 1 ] || exit 1
   printf '%s\n' "$plan_job" | grep -Fxq '    needs: changes' || exit 1
-  condition="    if: needs.changes.outputs.$leaf == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-  bracket="    if: needs.changes.outputs['$leaf'] == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-  printf '%s\n' "$plan_job" | grep -Fxq "$condition" ||
-    printf '%s\n' "$plan_job" | grep -Fxq "$bracket" || exit 1
+  fork_guard=" && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
+  # The expression may be written on one line or as a folded or literal block scalar.
+  condition=$(printf '%s\n' "$plan_job" | awk -f "$INFRA_REFERENCES/checks/job-if.awk")
+  [ "$condition" = "needs.changes.outputs.$leaf == 'true'$fork_guard" ] ||
+    [ "$condition" = "needs.changes.outputs['$leaf'] == 'true'$fork_guard" ] || exit 1
   [ "$(printf '%s\n' "$plan_job" | grep -c '^    if:' || true)" = 1 ] || exit 1
   case "$leaf" in [0-9]*) accessor="['$leaf']" ;; *) accessor=.$leaf ;; esac
-  output="      $leaf: \${{ steps.route.outputs$accessor }}"
-  printf '%s\n' "$changes" | grep -Fxq "$output" || exit 1
+  if [ "$plan_unrouted" = true ]; then
+    # No path filter runs on workflow_dispatch, so the output must plan every leaf then.
+    output="      $leaf: \${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs$accessor == 'true' }}"
+    bracket="      $leaf: \${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs['$leaf'] == 'true' }}"
+    printf '%s\n' "$changes" | grep -Fxq "$output" ||
+      printf '%s\n' "$changes" | grep -Fxq "$bracket" || exit 1
+  else
+    output="      $leaf: \${{ steps.route.outputs$accessor }}"
+    printf '%s\n' "$changes" | grep -Fxq "$output" || exit 1
+  fi
   [ "$(printf '%s\n' "$changes" | grep -c "^      $leaf:" || true)" = 1 ] || exit 1
   leaf_filter=$(printf '%s\n' "$filter" | awk -v name="$leaf" '
     /^            [^[:space:]]/ {inside=($0 == "            " name ":")}

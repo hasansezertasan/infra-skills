@@ -22,7 +22,7 @@ valid in them: the JSON manifests (`marketplace.json`, `plugin.json`),
 `gha-apply-gate.sh`, `gha-latest-runs.sh`, `hcp-apply-scope.sh`,
 `hcp-bootstrap-workspaces.sh`, `hcp-github-app.sh`, `hcp-current-plan.sh`, `leaf-cloud.sh`,
 `provider-requirements.sh`, `stale-apply-secrets.sh`, `status-check-context.sh`, `gha-provider-safety.sh`,
-`leaf-routing.sh`, `workflow-routing.sh`, `gha-workflows.sh`, `state-transfer.sh`,
+`leaf-routing.sh`, `workflow-routing.sh`, `gha-workflows.sh`, `job-if.awk`, `state-transfer.sh`,
 `template-contract.sh`), the pinned Copier requirements (`copier-requirements.txt`), App manifests
 (`templates/apps/terraform-plan.json`, `templates/apps/terraform-apply.json`),
 and the YAML workflow templates
