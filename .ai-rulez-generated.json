@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:6fa1a487c0bef88a18d5d80b0213226e098f73cee980eb78058e1d73d34655cd",
+  "source_hash": "blake3:6ede8b02be67e0cf97ec48d8fe3f6bd11f180734d866df8cf3468ae393987667",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -87,7 +87,7 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/job-if.awk": {
-      "content_hash": "blake3:af9a87ddf45502a77d0243f17cdd7241e1b050615591f2a2097c5ffe0dc1a88f",
+      "content_hash": "blake3:5791f57a8bf998434d70d2bd94f471058b2d723ab0e58b80cf22f90c10fa29c8",
       "mode": "0644"
     },
     "skills/infra/references/checks/leaf-cloud.sh": {

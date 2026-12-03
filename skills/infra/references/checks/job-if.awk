@@ -2,7 +2,10 @@
 # A plain scalar is printed as written; a folded or literal block scalar (`>-`, `|-`, ...)
 # has its lines trimmed and joined by single spaces. Prints one line per `if:` key found.
 function emit() { if (open) { print expr; open = 0 } }
-/^    if:[[:space:]]*[>|][-+0-9]*[[:space:]]*$/ { emit(); open = 1; expr = ""; next }
+# A valid header is `>` or `|` with at most one indentation digit (1-9) and one chomping
+# sign, in either order. Anything else (`>123`, `>--`) is not YAML, so leave it as a
+# plain value that no expected guard can equal.
+/^    if:[[:space:]]*[>|]([1-9][-+]?|[-+][1-9]?)?[[:space:]]*$/ { emit(); open = 1; expr = ""; next }
 /^    if:/ {
   emit(); line = $0
   sub(/^    if:[[:space:]]*/, "", line); sub(/[[:space:]]+$/, "", line)

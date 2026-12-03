@@ -443,7 +443,7 @@ class LeafRoutingTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1, completed.stderr)
 
     def test_unrouted_plan_guard_may_be_a_folded_or_literal_block(self) -> None:
-        for indicator in ('>-', '|-'):
+        for indicator in ('>-', '|-', '>', '|2-', '>-2'):
             with self.subTest(indicator=indicator):
                 self.write_unrouted_workflows()
                 folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
@@ -453,6 +453,16 @@ class LeafRoutingTests(unittest.TestCase):
                 completed = self.execute_check('workflow-routing.sh')
                 self.assertEqual(completed.returncode, 0, completed.stderr)
                 self.edit_unrouted('terraform-plan.yml', 'needs.changes.outputs.cloudflare', 'true || needs.changes.outputs.cloudflare')
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_malformed_block_scalar_headers_are_not_folded(self) -> None:
+        for indicator in ('>123', '>--', '|+-', '>0'):
+            with self.subTest(indicator=indicator):
+                self.write_unrouted_workflows()
+                folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
+                          "      (github.event_name != 'pull_request' ||\n"
+                          '      github.event.pull_request.head.repo.full_name == github.repository)')
+                self.edit_unrouted('terraform-plan.yml', 'if: ' + self.UNROUTED_GUARD, folded)
                 self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
     def test_unrouted_plan_outputs_must_plan_every_leaf_on_workflow_dispatch(self) -> None:
