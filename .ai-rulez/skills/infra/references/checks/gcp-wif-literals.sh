@@ -49,12 +49,16 @@ steps() {
       return s
     }
     function finish() {
-      if (inStep && uses ~ /^google-github-actions\/auth@/) {
+      # A whole step in flow style (`- {uses: ..., with: {...}}`) cannot be read: report it.
+      if (inStep && flowStep && stepText ~ /google-github-actions\/auth@/) printf "@flow|%s||\n", job
+      else if (inStep && uses ~ /^google-github-actions\/auth@/) {
         if (flow) printf "@flow|%s||\n", job
         else printf "%s|%s|%s\n", job, wip, sa
       }
-      inStep = 0; uses = ""; wip = ""; sa = ""; inWith = 0; flow = 0
+      inStep = 0; uses = ""; wip = ""; sa = ""; inWith = 0; flow = 0; flowStep = 0; stepText = ""
     }
+    # CRLF and LF line endings are equivalent YAML.
+    { sub(/\r$/, "") }
     /^[ \t]*#/ || /^[ \t]*$/ { next }
     /^jobs:/ { injobs = 1; next }
     !injobs { next }
@@ -68,9 +72,13 @@ steps() {
       if (ind < stepsInd || (ind == stepsInd && body !~ /^- /)) { finish(); stepsInd = -1; next }
       if (body ~ /^- /) {
         if (stepInd < 0) stepInd = ind
-        if (ind == stepInd) { finish(); inStep = 1; body = trim(substr(body, 2)); ind += 2 }
+        if (ind == stepInd) {
+          finish(); inStep = 1; body = trim(substr(body, 2)); ind += 2
+          if (body ~ /^\{/) flowStep = 1
+        }
       }
       if (!inStep) next
+      stepText = stepText " " body
       if (ind == stepInd + 2) {
         inWith = 0
         if (body ~ /^uses:/) uses = value(body)

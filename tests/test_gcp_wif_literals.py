@@ -117,6 +117,20 @@ class GcpWifLiteralsTests(unittest.TestCase):
                           + auth(PLAN, 'a@p.iam.gserviceaccount.com')))
         self.assertEqual(self.run_helper(other, apply_file(), '--has-literals').returncode, 0)
 
+    def test_whole_flow_style_auth_steps_cannot_be_verified(self) -> None:
+        step = (f'      - {{uses: google-github-actions/auth@v2, with: {{workload_identity_provider: {APPLY}, '
+                'service_account: terraform-apply-gcp@p.iam.gserviceaccount.com}}\n')
+        for flags in ((), ('--has-literals',), ('--mixed',)):
+            with self.subTest(flags=flags):
+                result = self.run_helper(plan_file(('plan-hidden', step)), apply_file(), *flags)
+                self.assertEqual(result.returncode, 2, result.stderr)
+        other = plan_file(('plan-node', '      - {uses: actions/setup-node@v4, with: {node-version: 20}}\n'))
+        self.assertEqual(self.run_helper(other, apply_file()).returncode, 0)
+
+    def test_crlf_workflows_parse_like_lf(self) -> None:
+        crlf = self.run_helper(plan_file().replace('\n', '\r\n'), apply_file().replace('\n', '\r\n'))
+        self.assertEqual(crlf.returncode, 0, crlf.stderr)
+
     def test_plan_may_not_use_an_apply_provider_or_service_account(self) -> None:
         shared_provider = workflow(('plan-gcp', auth(APPLY, 'terraform-plan@p.iam.gserviceaccount.com')))
         self.assertEqual(self.run_helper(shared_provider, apply_file()).returncode, 1)

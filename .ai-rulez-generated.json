@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:5129dc21a42185485209371596ebbcfd8a3ea64ddb4fc51591650fcac3df33fe",
+  "source_hash": "blake3:2b462d1b02a1ab5d79846300c2f52cc09163d06fcce55ca3d81d21c322607bd8",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -51,11 +51,11 @@
       "mode": "0644"
     },
     "skills/infra/references/checks/credential-context.sh": {
-      "content_hash": "blake3:a5887d61a353b9902dc2a30ed86cdc326cfc58be39aef4ea6f676e9e041be1c2",
+      "content_hash": "blake3:e996bf2ccaae93a199dbbe5d7d2d9b0101a701b75dbd81a6ea814570e246dd96",
       "mode": "0644"
     },
     "skills/infra/references/checks/gcp-wif-literals.sh": {
-      "content_hash": "blake3:fbc6838cedfc1e125b57acb31348d7e007f6a476846c040953c0cd7284f2051f",
+      "content_hash": "blake3:6b07c24d60a35948af95d2ba415c68db661c6d898044589c49e7fd3073dbcf1f",
       "mode": "0644"
     },
     "skills/infra/references/checks/gcp-wif-trust.sh": {

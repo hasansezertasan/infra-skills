@@ -21,6 +21,7 @@ file=$root/.github/workflows/terraform-$tier.yml
 upper=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
 # The job's lines without full-line and inline comments.
 body=$(awk -v job="  $tier-$leaf:" '
+  { sub(/\r$/, "") }  # CRLF and LF line endings are equivalent YAML
   /^[^[:space:]#]/ {inside=0}
   /^  [^[:space:]#]/ {inside=($0 == job)}
   inside && $0 !~ /^[[:space:]]*#/ {sub(/[[:space:]]+#.*$/, ""); print}

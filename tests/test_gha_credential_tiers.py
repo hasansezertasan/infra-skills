@@ -162,6 +162,17 @@ class CredentialTierTests(unittest.TestCase):
         decision = manifest.split('  - id: new-provider-decision\n', 1)[1].split('\n  - id:', 1)[0]
         self.assertIn("SECRET_NAMES='{}' sh \"$INFRA_REFERENCES/checks/secret-name.sh\" --all", decision)
 
+    def test_credential_context_reads_crlf_workflows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            workflows = Path(directory) / '.github/workflows'
+            workflows.mkdir(parents=True)
+            text = 'jobs:\n  plan-github:\n    env:\n      ID: ${{ vars.GH_PLAN_APP_ID }}\n'
+            (workflows / 'terraform-plan.yml').write_bytes(text.replace('\n', '\r\n').encode())
+            result = subprocess.run(['sh', str(REFERENCES / 'checks/credential-context.sh'), 'github', 'plan',
+                                     'GH_PLAN_APP_ID'], cwd=directory, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), 'vars')
+
     def test_backend_iam_review_cannot_be_skipped_by_legacy_secret_names(self) -> None:
         manifest = (REFERENCES / 'steps.yaml').read_text()
         block = manifest.split('  - id: backend-identity-trust\n', 1)[1].split('\n  - id:', 1)[0]
