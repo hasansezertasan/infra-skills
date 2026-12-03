@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/hasansezertasan/infra-skills/compare/v0.7.0...v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **gha:** skip the route step when no leaf routes to HCP ([#187](https://github.com/hasansezertasan/infra-skills/issues/187)) ([daf6e47](https://github.com/hasansezertasan/infra-skills/commit/daf6e470f34cfafb9f60b461eb86f8ff0c8c874e))
+
 ## [0.7.0](https://github.com/hasansezertasan/infra-skills/compare/v0.6.0...v0.7.0) (2026-12-02)
 
 
