@@ -13,6 +13,8 @@
 # With --mixed as the first argument, exit 0 only when some coordinates are literals and
 # others are `${{ ... }}` (each coordinate is classified separately, so one step may be
 # hybrid); exit 1 when not mixed, 2 when unreadable.
+# An auth step whose `with` is not a block map (flow style `with: {...}` or an expression) is
+# not parsed: every mode exits 2, so no caller falls back to the GCP_* secrets.
 set -eu
 LC_ALL=C; export LC_ALL
 fail() { echo "CANNOT VERIFY WIF literals: $1" >&2; exit 2; }
@@ -47,8 +49,11 @@ steps() {
       return s
     }
     function finish() {
-      if (inStep && uses ~ /^google-github-actions\/auth@/) printf "%s|%s|%s\n", job, wip, sa
-      inStep = 0; uses = ""; wip = ""; sa = ""; inWith = 0
+      if (inStep && uses ~ /^google-github-actions\/auth@/) {
+        if (flow) printf "@flow|%s||\n", job
+        else printf "%s|%s|%s\n", job, wip, sa
+      }
+      inStep = 0; uses = ""; wip = ""; sa = ""; inWith = 0; flow = 0
     }
     /^[ \t]*#/ || /^[ \t]*$/ { next }
     /^jobs:/ { injobs = 1; next }
@@ -69,7 +74,8 @@ steps() {
       if (ind == stepInd + 2) {
         inWith = 0
         if (body ~ /^uses:/) uses = value(body)
-        else if (body ~ /^with:[ \t]*$/) inWith = 1
+        else if (body ~ /^with:[ \t]*(#.*)?$/) inWith = 1
+        else if (body ~ /^with:/) flow = 1
         next
       }
       if (inWith && ind > stepInd + 2) {
@@ -83,6 +89,11 @@ steps() {
 
 plan_steps=$(steps "$plan") || fail 'cannot parse the plan workflow'
 apply_steps=$(steps "$apply") || fail 'cannot parse the apply workflow'
+# Flow-style `with` is not parsed here; refuse rather than read empty coordinates.
+case "
+$plan_steps
+$apply_steps" in *'
+@flow|'*) fail 'an auth step has a flow-style or inline `with`; write it as a block map' ;; esac
 if [ "$mode" != check ]; then
   literal=0; expression=0
   while IFS='|' read -r job wip sa; do

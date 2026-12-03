@@ -104,6 +104,19 @@ class GcpWifLiteralsTests(unittest.TestCase):
                                          '--has-literals').returncode, 1)
         self.assertEqual(self.run_helper(None, None, '--has-literals').returncode, 2)
 
+    def test_flow_style_with_maps_cannot_be_verified_in_every_mode(self) -> None:
+        flow = workflow(('plan-gcp', '      - uses: google-github-actions/auth@v2\n'
+                                     f'        with: {{workload_identity_provider: {PLAN}, '
+                                     'service_account: a@p.iam.gserviceaccount.com}\n'))
+        for flags in ((), ('--has-literals',), ('--mixed',)):
+            with self.subTest(flags=flags):
+                result = self.run_helper(flow, apply_file(), *flags)
+                self.assertEqual(result.returncode, 2, result.stderr)
+        # A flow-style `with` on another action is not an auth step and stays ignored.
+        other = workflow(('plan-gcp', '      - uses: actions/setup-node@v4\n        with: {node-version: 20}\n'
+                          + auth(PLAN, 'a@p.iam.gserviceaccount.com')))
+        self.assertEqual(self.run_helper(other, apply_file(), '--has-literals').returncode, 0)
+
     def test_plan_may_not_use_an_apply_provider_or_service_account(self) -> None:
         shared_provider = workflow(('plan-gcp', auth(APPLY, 'terraform-plan@p.iam.gserviceaccount.com')))
         self.assertEqual(self.run_helper(shared_provider, apply_file()).returncode, 1)
@@ -174,6 +187,12 @@ class KeylessBackendIdentityTests(unittest.TestCase):
         for bad in (shared, no_account, malformed):
             with self.subTest(plan=bad):
                 self.assertEqual(self.status(bad, apply_file(), self.SECRETS, self.SECRETS), 1)
+
+    def test_flow_style_auth_inputs_never_fall_back_to_the_secrets(self) -> None:
+        flow = workflow(('plan-gcp', '      - uses: google-github-actions/auth@v2\n'
+                                     f'        with: {{workload_identity_provider: {PLAN}, '
+                                     'service_account: a@p.iam.gserviceaccount.com}\n'))
+        self.assertEqual(self.status(flow, apply_file(), self.SECRETS, self.SECRETS), 2)
 
     def test_without_literals_the_secrets_are_still_required(self) -> None:
         secret = auth('${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}', '${{ secrets.GCP_SERVICE_ACCOUNT }}')

@@ -252,6 +252,44 @@ class CredentialTierTests(unittest.TestCase):
                 org = self.paketmutfak(names=names, env=env, env_vars=env_vars, org_names=[leaked])
                 self.assertEqual(org.returncode, 1, org.stderr)
 
+    def test_a_default_name_assigned_to_any_credential_is_not_a_legacy_leak(self) -> None:
+        # GH_APP_ID is the default GitHub write App ID, but here the Cloudflare read token uses it.
+        names = {**self.PLAN_NAMES, 'cloudflare_read_token': 'GH_APP_ID',
+                 'github_write_app_id': 'CUSTOM_WRITE_ID'}
+        result = self.paketmutfak(names=names, repo=['GH_PLAN_APP_PEM', 'GH_APP_ID'],
+                                  env_vars=['CUSTOM_WRITE_ID', 'GH_APP_INSTALLATION_ID'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # CLOUDFLARE_API_TOKEN is the default Cloudflare write token, now the GitHub read PEM.
+        cf = {'cloudflare_write_token': 'CF_APPLY', 'github_read_pem': 'CLOUDFLARE_API_TOKEN'}
+        ok = self.run_check('cf-token-gha', ['CLOUDFLARE_API_TOKEN_READ', 'CLOUDFLARE_API_TOKEN'], ['CF_APPLY'],
+                            extra_env={'SECRET_NAMES': json.dumps(cf)})
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+    def test_legacy_cleanup_never_deletes_a_currently_assigned_name(self) -> None:
+        manifest = (REFERENCES / 'steps.yaml').read_text()
+        for step_id, key_names in (('cf-token-gha', {'cloudflare_write_token': 'CF_APPLY',
+                                                     'github_read_pem': 'CLOUDFLARE_API_TOKEN'}),
+                                   ('gh-app-gha', {'github_write_app_id': 'CUSTOM_ID',
+                                                   'cloudflare_read_token': 'GH_APP_ID'})):
+            block = manifest.split(f'  - id: {step_id}\n', 1)[1].split('\n  - id:', 1)[0]
+            script = [textwrap.dedent(m) for m in re.findall(
+                r'^        run: \|\n((?:          .*\n)+)', block, re.M)][-1]
+            with self.subTest(step=step_id), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'bin').mkdir()
+                (root / 'checks').mkdir()
+                shutil.copy(REFERENCES / 'checks/secret-name.sh', root / 'checks')
+                log = root / 'gh.log'
+                stub = root / 'bin/gh'
+                stub.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+                stub.chmod(0o755)
+                subprocess.run(['sh', '-c', script], cwd=root, check=True, capture_output=True, text=True,
+                               env={**os.environ, 'PATH': f'{root / "bin"}{os.pathsep}{os.environ["PATH"]}',
+                                    'INFRA_REFERENCES': str(root), 'REPO': 'owner/repo',
+                                    'SECRET_NAMES': json.dumps(key_names)})
+                deleted = {line.split()[2] for line in log.read_text().splitlines()}
+                self.assertFalse(deleted & {'CLOUDFLARE_API_TOKEN', 'GH_APP_ID'}, deleted)
+
     def test_invalid_secret_names_cannot_be_verified(self) -> None:
         for bad in ('[]', '{"nope":"X"}', '{"cloudflare_read_token":"has space"}',
                     '{"cloudflare_read_token":"CLOUDFLARE_API_TOKEN"}',

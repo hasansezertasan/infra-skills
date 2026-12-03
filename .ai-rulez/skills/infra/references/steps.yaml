@@ -1306,6 +1306,15 @@ steps:
       keyless_literals=
       if [ "$STATE_BACKEND" = gcs ]; then
         rc=0; sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" --has-literals >/dev/null 2>&1 || rc=$?
+        # Exit 2 is unverifiable (a flow-style auth `with`), never "no literals". Missing
+        # workflow files are not that case: the identity is configured first, so they fall back.
+        if [ "$rc" = 2 ]; then
+          wf_root=$(git --no-optional-locks rev-parse --show-toplevel 2>/dev/null) || wf_root=.
+          if [ -r "$wf_root/.github/workflows/terraform-plan.yml" ] && [ -r "$wf_root/.github/workflows/terraform-apply.yml" ]; then
+            echo 'CANNOT VERIFY the GCP identity: an auth step cannot be parsed (use a block-style `with`)' >&2
+            exit 2
+          fi
+        fi
         if [ "$rc" = 0 ]; then
           sh "$INFRA_REFERENCES/checks/gcp-wif-literals.sh" >/dev/null 2>&1 || {
             echo 'UNSAFE: the literal GCP identity setup is invalid (shared, incomplete, malformed or mixed with secrets)' >&2
@@ -1530,7 +1539,8 @@ steps:
           write_token=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
           default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
           gh secret delete "$write_token" --repo "$REPO"
-          if [ "$default_write" != "$write_token" ]; then gh secret delete "$default_write" --repo "$REPO"; fi
+          assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+          if ! printf '%s\n' "$assigned" | grep -Fxq "$default_write"; then gh secret delete "$default_write" --repo "$REPO"; fi
     check: |
       sh "$INFRA_REFERENCES/checks/gha-apply-gate.sh" cloudflare || exit $?
       apply_env=$(sh "$INFRA_REFERENCES/checks/apply-environment.sh" cloudflare) || exit 2
@@ -1549,9 +1559,10 @@ steps:
       if printf '%s\n' "$repo_secrets" | grep -Fxq "$write_token"; then exit 1; fi
       if printf '%s\n' "$org_secrets" | grep -Fxq "$write_token"; then exit 1; fi
       # A renamed write token leaves the default name's old repository or organization copy
-      # edit-capable and unscanned: fail on it too (unless the read token now uses that name).
+      # edit-capable and unscanned: fail on it too (unless any resolved credential name now uses it).
       default_write=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
-      if [ "$default_write" != "$write_token" ] && [ "$default_write" != "$read_token" ]; then
+      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
+      if ! printf '%s\n' "$assigned" | grep -Fxq "$default_write"; then
         if printf '%s\n' "$repo_secrets" | grep -Fxq "$default_write"; then exit 1; fi
         if printf '%s\n' "$org_secrets" | grep -Fxq "$default_write"; then exit 1; fi
       fi
@@ -1641,11 +1652,12 @@ steps:
           gh secret set "$pem_name" --repo "$REPO" --env "${APPLY_ENV:?apply environment not resolved}" < "$pem_file"
       - effect: Deletes any repository-level copy of the apply App's secrets. It prints an error for each name that is not there and changes nothing.
         run: |
+          assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
           for key in github_write_app_id github_write_installation_id github_write_pem; do
             name=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
             default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
             gh secret delete "$name" --repo "$REPO"
-            if [ "$default" != "$name" ]; then gh secret delete "$default" --repo "$REPO"; fi
+            if ! printf '%s\n' "$assigned" | grep -Fxq "$default"; then gh secret delete "$default" --repo "$REPO"; fi
           done
     run: |
       The manifests in .github/apps/ are the reviewed source of each App's permissions
@@ -1701,12 +1713,11 @@ steps:
         if printf '%s\n' "$org_secrets" | grep -Fxq "$name"; then exit 1; fi
       done
       # A renamed write credential leaves the default name's old repository or organization
-      # secret edit-capable and unscanned: fail on it too (unless a read name now uses it).
+      # secret edit-capable and unscanned: fail on it too (unless any resolved credential name now uses it).
+      assigned=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" --all) || exit 2
       for key in github_write_app_id github_write_installation_id github_write_pem; do
         default=$(SECRET_NAMES='{}' sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
-        current=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
-        [ "$default" != "$current" ] || continue
-        for read_name in "$read_id" "$read_installation" "$read_pem"; do [ "$default" != "$read_name" ] || continue 2; done
+        ! printf '%s\n' "$assigned" | grep -Fxq "$default" || continue
         if printf '%s\n' "$repo_secrets" | grep -Fxq "$default"; then exit 1; fi
         if printf '%s\n' "$org_secrets" | grep -Fxq "$default"; then exit 1; fi
       done
