@@ -28,6 +28,7 @@
     "skills/infra/references/checks/hcp-bootstrap-workspaces.sh",
     "skills/infra/references/checks/hcp-current-plan.sh",
     "skills/infra/references/checks/hcp-github-app.sh",
+    "skills/infra/references/checks/job-if.awk",
     "skills/infra/references/checks/leaf-cloud.sh",
     "skills/infra/references/checks/leaf-routing.sh",
     "skills/infra/references/checks/provider-requirements.sh",

@@ -54,6 +54,72 @@ class WorkflowSetupTests(unittest.TestCase):
         return subprocess.run(['sh', str(SCRIPT)], cwd=self.root, env=env,
                               capture_output=True, text=True)
 
+    def write_unrouted(self) -> None:
+        """All leaves on object storage and no route step, as the workflows are in PaketMutfak/infra."""
+        plan = self.plan.read_text()
+        plan = plan[:plan.index('      - name: Route object-storage leaves')].rstrip('\n') + '\n\n' + plan[plan.index('  plan-cloudflare:'):]
+        for leaf in ('cloudflare', 'github'):
+            plan = plan.replace(
+                f'{leaf}: ${{{{ steps.route.outputs.{leaf} }}}}',
+                f"{leaf}: ${{{{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.{leaf} == 'true' }}}}")
+        self.plan.write_text(plan)
+        apply = self.apply.read_text()
+        apply = apply[:apply.index('  # Route by backend only')] + apply[apply.index('  apply-cloudflare:'):]
+        for leaf in ('cloudflare', 'github'):
+            apply = apply.replace(f"    needs: changes\n    if: needs.changes.outputs.{leaf} == 'true'\n", '')
+        self.apply.write_text(apply)
+        self.commit()
+
+    def edit(self, path: Path, old: str, new: str) -> None:
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1))
+        self.commit()
+
+    GUARD = ("needs.changes.outputs.cloudflare == 'true' && (github.event_name != 'pull_request' || "
+             "github.event.pull_request.head.repo.full_name == github.repository)")
+
+    def test_unrouted_workflows_pass(self) -> None:
+        self.write_unrouted()
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unrouted_plan_guard_must_be_exact_but_may_be_folded(self) -> None:
+        self.write_unrouted()
+        self.assertEqual(self.check().returncode, 0)
+        self.edit(self.plan, 'if: ' + self.GUARD, 'if: true || ' + self.GUARD)
+        self.assertEqual(self.check().returncode, 1)
+        self.edit(self.plan, 'if: true || ' + self.GUARD,
+                  "if: >-\n      needs.changes.outputs.cloudflare == 'true' &&\n"
+                  "      (github.event_name != 'pull_request' ||\n"
+                  '      github.event.pull_request.head.repo.full_name == github.repository)')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unrouted_plan_outputs_must_cover_workflow_dispatch(self) -> None:
+        self.write_unrouted()
+        self.assertEqual(self.check().returncode, 0)
+        self.edit(self.plan, "github.event_name == 'workflow_dispatch' || steps.filter.outputs.cloudflare == 'true'",
+                  "steps.filter.outputs.cloudflare == 'true'")
+        self.assertEqual(self.check().returncode, 1)
+
+    def test_unrouted_apply_jobs_cannot_be_skipped_or_gated(self) -> None:
+        self.write_unrouted()
+        self.assertEqual(self.check().returncode, 0)
+        self.edit(self.apply, '  apply-github:\n', "  apply-github:\n    if: github.ref == 'refs/heads/main'\n")
+        self.assertEqual(self.check().returncode, 1)
+
+    def test_route_step_with_id_first_is_still_routed(self) -> None:
+        self.write_unrouted()
+        self.assertEqual(self.check().returncode, 0)
+        template = (REFERENCES / 'templates/terraform-plan.yml').read_text()
+        route = template[template.index('      - name: Route object-storage leaves'):template.index('  plan-cloudflare:')]
+        route = route.replace('      - name: Route object-storage leaves\n        id: route\n',
+                              '      - id: route\n        name: Route object-storage leaves\n')
+        self.edit(self.plan, '  plan-cloudflare:', route + '  plan-cloudflare:')
+        # Detected as a route step, the routed plan outputs are required again.
+        self.assertEqual(self.check().returncode, 1)
+
     def test_shipped_workflows_pass(self) -> None:
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)

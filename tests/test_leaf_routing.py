@@ -406,6 +406,263 @@ class LeafRoutingTests(unittest.TestCase):
                 workflow_path.write_text(workflow_text)
                 self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
 
+    def write_unrouted_workflows(self) -> None:
+        """All leaves on object storage, workflows as PaketMutfak/infra has them: no route step."""
+        self.environment.update(BACKEND='object-storage', LEAF_BACKENDS='{}')
+        self.write_workflows(cloudflare_backend='object-storage', github_backend='object-storage')
+        plan_path = self.checkout / '.github/workflows/terraform-plan.yml'
+        plan_text = plan_path.read_text()
+        route_start = plan_text.index('      - name: Route object-storage leaves')
+        route_end = plan_text.index('  plan-cloudflare:')
+        plan_text = plan_text[:route_start].rstrip('\n') + '\n\n' + plan_text[route_end:]
+        for leaf in ('cloudflare', 'github'):
+            plan_text = plan_text.replace(
+                f'{leaf}: ${{{{ steps.route.outputs.{leaf} }}}}',
+                f"{leaf}: ${{{{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.{leaf} == 'true' }}}}")
+        plan_path.write_text(plan_text)
+        apply_path = self.checkout / '.github/workflows/terraform-apply.yml'
+        apply_text = apply_path.read_text()
+        apply_text = apply_text[:apply_text.index('  # Route by backend only')] + apply_text[apply_text.index('  apply-cloudflare:'):]
+        apply_text = apply_text.replace('    needs: changes\n    if: needs.changes.outputs.cloudflare == \'true\'\n', '')
+        apply_text = apply_text.replace('    needs: changes\n    if: needs.changes.outputs.github == \'true\'\n', '')
+        apply_path.write_text(apply_text)
+
+    UNROUTED_GUARD = ("needs.changes.outputs.cloudflare == 'true' && (github.event_name != 'pull_request' || "
+                      "github.event.pull_request.head.repo.full_name == github.repository)")
+
+    def edit_unrouted(self, name: str, old: str, new: str) -> None:
+        path = self.checkout / '.github/workflows' / name
+        text = path.read_text()
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new, 1))
+
+    def test_unrouted_plan_guard_must_be_the_exact_routed_expression(self) -> None:
+        self.write_unrouted_workflows()
+        self.edit_unrouted('terraform-plan.yml', 'if: ' + self.UNROUTED_GUARD, 'if: true || ' + self.UNROUTED_GUARD)
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+
+    def test_unrouted_plan_guard_may_be_a_folded_or_literal_block(self) -> None:
+        for indicator in ('>-', '|-', '>', '|2-', '>-2', '>2'):
+            with self.subTest(indicator=indicator):
+                self.write_unrouted_workflows()
+                folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
+                          "      (github.event_name != 'pull_request' ||\n"
+                          '      github.event.pull_request.head.repo.full_name == github.repository)')
+                self.edit_unrouted('terraform-plan.yml', 'if: ' + self.UNROUTED_GUARD, folded)
+                completed = self.execute_check('workflow-routing.sh')
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.edit_unrouted('terraform-plan.yml', 'needs.changes.outputs.cloudflare', 'true || needs.changes.outputs.cloudflare')
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_malformed_block_scalar_headers_are_not_folded(self) -> None:
+        for indicator in ('>123', '>--', '|+-', '>0', '>3', '|-4'):
+            with self.subTest(indicator=indicator):
+                self.write_unrouted_workflows()
+                folded = ('if: ' + indicator + '\n      needs.changes.outputs.cloudflare == \'true\' &&\n'
+                          "      (github.event_name != 'pull_request' ||\n"
+                          '      github.event.pull_request.head.repo.full_name == github.repository)')
+                self.edit_unrouted('terraform-plan.yml', 'if: ' + self.UNROUTED_GUARD, folded)
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_unrouted_plan_outputs_must_plan_every_leaf_on_workflow_dispatch(self) -> None:
+        self.write_unrouted_workflows()
+        self.edit_unrouted('terraform-plan.yml', "github.event_name == 'workflow_dispatch' || steps.filter.outputs.github == 'true'",
+                           "steps.filter.outputs.github == 'true'")
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.write_unrouted_workflows()
+        self.edit_unrouted('terraform-plan.yml', "steps.filter.outputs.github == 'true'", "steps.filter.outputs['github'] == 'true'")
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+        self.edit_unrouted('terraform-plan.yml', "steps.filter.outputs['github'] == 'true'", "steps.filter.outputs.github")
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_route_step_with_id_as_first_key_is_detected_and_verified(self) -> None:
+        self.write_unrouted_workflows()
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+        route = (REFERENCES / 'templates/terraform-plan.yml').read_text()
+        start = route.index('      - name: Route object-storage leaves')
+        step = route[start:route.index('  plan-cloudflare:')].rstrip('\n') + '\n'
+        step = step.replace('      - name: Route object-storage leaves\n        id: route\n',
+                            '      - id: route\n        name: Route object-storage leaves\n')
+        self.assertIn('      - id: route', step)
+        plan_path = self.checkout / '.github/workflows/terraform-plan.yml'
+        text = plan_path.read_text()
+        marker = '  plan-cloudflare:'
+        plan_path.write_text(text.replace(marker, step + '\n' + marker, 1))
+        # The step is a route step now, so the unrouted shortcuts are off and its body is verified.
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn('bypasses route', completed.stderr)
+        plan_path.write_text(plan_path.read_text().replace('          github=false', '          github=true', 1))
+        self.assertNotEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+
+    def test_unrouted_apply_jobs_cannot_be_skipped(self) -> None:
+        for extra in ("    if: github.ref == 'refs/heads/main'\n", '    needs: apply-github\n'):
+            with self.subTest(extra=extra):
+                self.write_unrouted_workflows()
+                self.edit_unrouted('terraform-apply.yml', '  apply-cloudflare:\n', '  apply-cloudflare:\n' + extra)
+                completed = self.execute_check('workflow-routing.sh')
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+
+    def test_unrouted_apply_jobs_cannot_hide_a_guard_behind_a_spaced_key(self) -> None:
+        for key in ('if : false', 'needs : changes'):
+            with self.subTest(key=key):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                text = apply.read_text()
+                marker = '  apply-cloudflare:\n'
+                self.assertIn(marker, text)
+                apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_unrouted_apply_jobs_cannot_hide_a_guard_behind_an_explicit_or_quoted_key(self) -> None:
+        for key in ('? if\n    : ${{ false }}', '"if": false', "'needs': changes"):
+            with self.subTest(key=key):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                text = apply.read_text()
+                marker = '  apply-cloudflare:\n'
+                self.assertIn(marker, text)
+                apply.write_text(text.replace(marker, marker + '    ' + key + '\n', 1))
+                self.assertNotEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+
+    def test_unrouted_apply_jobs_must_be_plain_block_mappings(self) -> None:
+        bodies = {
+            'flow mapping': ['    {if: false, runs-on: ubuntu-latest, steps: []}'],
+        }
+        for label, body in bodies.items():
+            with self.subTest(body=label):
+                self.write_unrouted_workflows()
+                apply = self.checkout / '.github/workflows/terraform-apply.yml'
+                lines = apply.read_text().split('\n')
+                start = lines.index('  apply-cloudflare:')
+                end = next((i for i in range(start + 1, len(lines))
+                            if lines[i].startswith('  ') and not lines[i].startswith('   ') and lines[i].strip()),
+                           len(lines))
+                apply.write_text('\n'.join(lines[:start + 1] + body + lines[end:]))
+                completed = self.execute_check('workflow-routing.sh')
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+                self.assertIn('plain block mapping', completed.stderr)
+
+    def test_unrouted_leaf_without_an_apply_job_fails(self) -> None:
+        self.write_unrouted_workflows()
+        apply = self.checkout / '.github/workflows/terraform-apply.yml'
+        lines = apply.read_text().split('\n')
+        start = lines.index('  apply-github:')
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith('  ') and not lines[i].startswith('   ') and lines[i].strip()), len(lines))
+        apply.write_text('\n'.join(lines[:start] + lines[end:]))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        self.assertIn('lacks apply-github', completed.stderr)
+
+    def test_a_commented_backend_declaration_is_not_one(self) -> None:
+        self.write_unrouted_workflows()
+        for workflow_path in (self.checkout / '.github/workflows').iterdir():
+            text = workflow_path.read_text().replace('  CLOUDFLARE_BACKEND: object-storage\n', '')
+            workflow_path.write_text(text.replace('  GITHUB_BACKEND: object-storage\n',
+                                                  '  # CLOUDFLARE_BACKEND: object-storage\n'))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_unrouted_apply_with_a_changes_job_is_ambiguous(self) -> None:
+        self.write_unrouted_workflows()
+        self.edit_unrouted('terraform-apply.yml', '  apply-cloudflare:\n',
+                           '  changes:\n    runs-on: ubuntu-latest\n    steps:\n      - run: "true"\n\n  apply-cloudflare:\n')
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_no_hcp_leaf_needs_no_route_step_or_apply_changes_job(self) -> None:
+        self.write_unrouted_workflows()
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        for workflow_name in ('terraform-plan.yml', 'terraform-apply.yml'):
+            self.assertNotIn('id: route', (self.checkout / '.github/workflows' / workflow_name).read_text())
+        self.assertNotIn('changes:', (self.checkout / '.github/workflows/terraform-apply.yml').read_text())
+
+    def test_filter_step_keys_may_come_in_any_order(self) -> None:
+        self.write_unrouted_workflows()
+        plan = self.checkout / '.github/workflows/terraform-plan.yml'
+        lines = plan.read_text().split('\n')
+        start = next(i for i, line in enumerate(lines) if 'uses: dorny/paths-filter@' in line)
+        uses = lines[start]
+        self.assertTrue(uses.startswith('      - uses: '), uses)
+        ident = next(i for i in range(start + 1, len(lines)) if lines[i] == '        id: filter')
+        # `- id: filter` first, `uses:` after it: the same step, as YAML reads it.
+        lines[start] = '      - id: filter'
+        lines[ident] = '        ' + uses[len('      - '):]
+        plan.write_text('\n'.join(lines))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_no_hcp_leaf_may_omit_the_backend_variables(self) -> None:
+        self.write_unrouted_workflows()
+        for workflow_path in (self.checkout / '.github/workflows').iterdir():
+            workflow_path.write_text(workflow_path.read_text().replace(
+                '  CLOUDFLARE_BACKEND: object-storage\n', '').replace('  GITHUB_BACKEND: object-storage\n', ''))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_no_hcp_leaf_still_rejects_stray_hcp_routing(self) -> None:
+        for stray in ('  CLOUDFLARE_BACKEND: hcp\n', '  CLOUDFLARE_BACKEND: "hcp"\n', '  TERRAFORM_BACKEND: hcp\n'):
+            with self.subTest(stray=stray):
+                self.write_unrouted_workflows()
+                workflow_path = self.checkout / '.github/workflows/terraform-apply.yml'
+                workflow_path.write_text(workflow_path.read_text().replace(
+                    '  CLOUDFLARE_BACKEND: object-storage\n', '').replace(
+                    '  GITHUB_BACKEND: object-storage\n', '  GITHUB_BACKEND: object-storage\n' + stray))
+                completed = self.execute_check('workflow-routing.sh')
+                self.assertEqual(completed.returncode, 1, completed.stderr)
+                self.assertIn('hcp', completed.stderr)
+
+    def test_no_hcp_leaf_still_requires_plan_safety(self) -> None:
+        mutations = {
+            'fork guard': lambda text: text.replace(
+                " && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)", ''),
+            'path filter': lambda text: text.replace('dorny/paths-filter@', 'actions/other@'),
+            'shared inputs': lambda text: text.replace("              - 'mise.lock'\n", ''),
+        }
+        for name, mutate in mutations.items():
+            with self.subTest(mutation=name):
+                self.write_unrouted_workflows()
+                workflow_path = self.checkout / '.github/workflows/terraform-plan.yml'
+                workflow_path.write_text(mutate(workflow_path.read_text()))
+                self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 1)
+
+    def test_no_hcp_leaf_keeps_unreadable_workflows_unknown(self) -> None:
+        self.write_unrouted_workflows()
+        workflow_path = self.checkout / '.github/workflows/terraform-plan.yml'
+        workflow_path.write_text(workflow_path.read_text() + '  "plan-gcp":\n    if: true\n')
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 2)
+        self.write_unrouted_workflows()
+        self.environment['BACKEND'] = 'unknown'
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 2)
+
+    def test_present_route_step_is_still_verified_without_hcp_leaf(self) -> None:
+        self.environment.update(BACKEND='object-storage', LEAF_BACKENDS='{}')
+        self.write_workflows(cloudflare_backend='object-storage')
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 0)
+        workflow_path = self.checkout / '.github/workflows/terraform-apply.yml'
+        workflow_path.write_text(workflow_path.read_text().replace(
+            '          echo "github=$github" >> "$GITHUB_OUTPUT"',
+            '          echo "github=$github" >> "$GITHUB_OUTPUT"\n\n          github=true'))
+        self.assertEqual(self.execute_check('workflow-routing.sh').returncode, 2)
+
+    def test_hcp_leaf_without_route_step_or_apply_changes_job_still_fails(self) -> None:
+        self.write_unrouted_workflows()
+        self.environment.update(BACKEND='hcp', LEAF_BACKENDS='{"github":"object-storage"}')
+        self.assertTrue(self.resolve_routing()['has_hcp'])
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn('needs one route step in changes', completed.stderr)
+        plan_path = self.checkout / '.github/workflows/terraform-plan.yml'
+        (self.checkout / '.github/workflows/terraform-plan.yml').write_text(
+            (REFERENCES / 'templates/terraform-plan.yml').read_text().replace(
+                'CLOUDFLARE_BACKEND: object-storage', 'CLOUDFLARE_BACKEND: hcp'))
+        completed = self.execute_check('workflow-routing.sh')
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn('lacks changes job', completed.stderr)
+
     def prepare_hcp_api(self, *, legacy_permissions: dict[str, bool] | None = None) -> None:
         self.environment.update(ORG='acme', REPO='acme/infra', TERRAFORM_VERSION='1.15.0',
                                 hcp_api='https://app.terraform.io/api/v2',
