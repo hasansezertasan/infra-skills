@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:229367ca3f42351090d2da7746e8aaa86071a64e2ea996c948980259026717c1",
+  "source_hash": "blake3:20d243c0b703054ccd0f08c4f36af92539f2639ee15568f64b45b6fb66a24697",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -247,7 +247,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:16c4f84b51f5666472fa706f95d62a0f4ce823470a3fb043e5862dec494a85f9",
+      "content_hash": "blake3:00f72c47f8fa186a5905e750bdace894e8f979c7817d9e9bea48606baf7d58ef",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {

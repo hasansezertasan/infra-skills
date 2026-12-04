@@ -1865,8 +1865,10 @@ steps:
       if ! { echo "$contexts" | grep -q '"validate (cloudflare)"' &&
              echo "$contexts" | grep -q '"validate (github)"'; }; then
         # Without the validate contexts, `plan` must itself fail when validate fails.
+        # CRLF checkouts are supported (workflow-routing.sh normalizes them too).
         job() {
           awk -v name="$1" '
+            {sub(/\r$/, "")}
             /^jobs:/ {jobs=1; next}
             /^[^[:space:]#]/ {jobs=0}
             jobs && /^  [a-zA-Z0-9_-]+:/ {inside=($0 == "  " name ":")}

@@ -55,6 +55,12 @@ class StatusCheckGhaTests(unittest.TestCase):
     def test_plan_alone_passes_when_the_aggregate_needs_validate(self) -> None:
         self.assertEqual(self.check('"plan"'), 0)
 
+    def test_plan_alone_passes_with_crlf_line_endings(self) -> None:
+        self.assertEqual(self.check('"plan"', TEMPLATE.replace('\n', '\r\n')), 0)
+        muted = self.edit('  validate:\n    runs-on: ubuntu-latest',
+                          '  validate:\n    continue-on-error: true\n    runs-on: ubuntu-latest')
+        self.assertEqual(self.check('"plan"', muted.replace('\n', '\r\n')), 1)
+
     def test_plan_is_always_required(self) -> None:
         self.assertEqual(self.check('"validate (cloudflare)",\n    "validate (github)"'), 1)
 
