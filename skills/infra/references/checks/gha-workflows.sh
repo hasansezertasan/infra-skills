@@ -227,7 +227,16 @@ for name in $names; do
   printf '%s\n' "$plan_job" | sed -E 's/secrets\.[A-Za-z_][A-Za-z0-9_]*//g' |
     grep -Eq '(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)' && exit 1
   printf '%s\n' "$plan_job" | grep -Eq 'secrets[[:space:]]*\[' && exit 1
-  printf '%s\n' "$plan_job" | grep -Eq 'secrets\.(CLOUDFLARE_API_TOKEN|GH_APP_ID|GH_APP_INSTALLATION_ID|GH_APP_PEM)([^A-Za-z0-9_]|$)' && exit 1
+  # The write credentials' names come from the README secret_names map (defaults otherwise).
+  cf_read=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_read_token) || exit 2
+  cf_write=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" cloudflare_write_token) || exit 2
+  gh_read_id=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_app_id) || exit 2
+  gh_read_installation=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_installation_id) || exit 2
+  gh_read_pem=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_read_pem) || exit 2
+  gh_write_id=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_app_id) || exit 2
+  gh_write_installation=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_installation_id) || exit 2
+  gh_write_pem=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" github_write_pem) || exit 2
+  printf '%s\n' "$plan_job" | grep -Eiq "secrets\\.($cf_write|$gh_write_id|$gh_write_installation|$gh_write_pem)([^A-Za-z0-9_]|\$)" && exit 1
   plan_step=$(printf '%s\n' "$plan_job" | step 'Terraform Plan')
   flags='-lock=false'
   [ "$leaf" != github ] || flags='-lock=false -refresh=false'
@@ -235,8 +244,16 @@ for name in $names; do
   # Cross-check provider credentials against their tier. Public backend coordinates
   # intentionally use environment overrides; effective IAM/trust is reviewed by HUMAN.
   case "$leaf" in
-    cloudflare) inventory='[{"name":"CLOUDFLARE_API_TOKEN_READ","scope":"plan"},{"name":"CLOUDFLARE_API_TOKEN","scope":"apply"}]' ;;
-    github) inventory='[{"name":"GH_APP_READ_ID","scope":"plan"},{"name":"GH_APP_READ_INSTALLATION_ID","scope":"plan"},{"name":"GH_APP_READ_PEM","scope":"plan"},{"name":"GH_APP_ID","scope":"apply"},{"name":"GH_APP_INSTALLATION_ID","scope":"apply"},{"name":"GH_APP_PEM","scope":"apply"}]' ;;
+    cloudflare)
+      inventory=$(jq -nc --arg read "$cf_read" --arg write "$cf_write" \
+        '[{name: $read, scope: "plan"}, {name: $write, scope: "apply"}]') || exit 2 ;;
+    github)
+      # The App ID and installation ID are public: a job may take them from `vars.` instead.
+      inventory=$(jq -nc --arg rid "$gh_read_id" --arg rin "$gh_read_installation" --arg rpem "$gh_read_pem" \
+        --arg wid "$gh_write_id" --arg win "$gh_write_installation" --arg wpem "$gh_write_pem" \
+        '[{name: $rid, scope: "plan", var_ok: true}, {name: $rin, scope: "plan", var_ok: true},
+          {name: $rpem, scope: "plan"}, {name: $wid, scope: "apply", var_ok: true},
+          {name: $win, scope: "apply", var_ok: true}, {name: $wpem, scope: "apply"}]') || exit 2 ;;
     *)
       if [ "${NEW_PROVIDER:-}" = "$leaf" ] && [ -n "${NEW_PROVIDER_SECRETS:-}" ]; then
         inventory=$NEW_PROVIDER_SECRETS
@@ -294,10 +311,20 @@ for name in $names; do
       # (`tfplan`), so a job that holds the state keys must not upload any artifact.
       printf '%s\n' "$tier_job" | grep -Fq 'upload-artifact' && exit 1
     fi
+    # Variables count only as a direct `${{ vars.NAME }}`. Unlike secrets, other uses stay legal
+    # (the templates write `vars.TF_GITHUB_OWNER || ...`) but never satisfy a credential, so a
+    # quoted string such as `${{ 'vars.NAME' }}` or an unbraced `if:` is no reference. Names
+    # compare uppercased, since GitHub contexts are case-insensitive.
+    variables=$(printf '%s\n' "$tier_job" |
+      grep -Eo '\$\{\{[[:space:]]*vars\.[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\}\}' |
+      sed -E 's/^.*vars\.([A-Za-z0-9_]+)[[:space:]]*\}\}$/\1/' | tr '[:lower:]' '[:upper:]' || true)
     printf '%s' "$inventory" | jq -r --arg tier "$tier" '
-      .[] | select(.scope == $tier and .required == true) | .name | ascii_upcase' |
-      while IFS= read -r secret; do
-        printf '%s\n' "$references" | grep -Fxq "$secret" || exit 1
+      .[] | select(.scope == $tier and .required == true)
+      | "\(.name | ascii_upcase) \(.var_ok // false)"' |
+      while IFS=' ' read -r secret var_ok; do
+        printf '%s\n' "$references" | grep -Fxq "$secret" && continue
+        [ "$var_ok" = true ] && printf '%s\n' "$variables" | grep -Fxq "$secret" && continue
+        exit 1
       done || exit 1
   done
   [ "$(printf '%s\n' "$plan_job" | grep -c '^    needs:' || true)" = 1 ] || exit 1

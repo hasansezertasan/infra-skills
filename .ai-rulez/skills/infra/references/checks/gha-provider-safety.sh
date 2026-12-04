@@ -14,6 +14,12 @@ case "$NEW_PROVIDER" in
 esac
 root=$(git --no-optional-locks rev-parse --show-toplevel) || exit 2
 cd "$root"
+# The write credentials' names come from the README secret_names map (defaults otherwise).
+write_names=
+for key in cloudflare_write_token github_write_app_id github_write_installation_id github_write_pem; do
+  resolved=$(sh "$INFRA_REFERENCES/checks/secret-name.sh" "$key") || exit 2
+  write_names="${write_names:+$write_names|}$resolved"
+done
 for file in .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml; do
   git cat-file -e "HEAD:$file" 2>/dev/null || exit 1
   dirty=$(git --no-optional-locks status --porcelain -- "$file") || exit 2
@@ -84,7 +90,7 @@ for file in .github/workflows/terraform-plan.yml .github/workflows/terraform-app
           printf '%s\n' "$active" | grep -Eq 'secrets[[:space:]]*\[' && exit 1
           printf '%s\n' "$active" | sed -E 's/secrets\.[A-Za-z_][A-Za-z0-9_]*//g' |
             grep -Eq '(^|[^A-Za-z0-9_])secrets([^A-Za-z0-9_]|$)' && exit 1
-          printf '%s\n' "$active" | grep -Eq 'secrets\.(CLOUDFLARE_API_TOKEN|GH_APP_ID|GH_APP_INSTALLATION_ID|GH_APP_PEM)([^A-Za-z0-9_]|$)' && exit 1
+          printf '%s\n' "$active" | grep -Eiq "secrets\\.($write_names)([^A-Za-z0-9_]|\$)" && exit 1
           provider=${name#plan-}
           guard=$(printf '%s\n' "$block" | sed -n 's/^    if: //p')
           dot="needs.changes.outputs.$provider == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"

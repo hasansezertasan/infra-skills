@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:f88d439fd282ddaeb976d89409c9f831026f9f58574a7be7ee2bfe835553a64b
-Source-Hash: blake3:164de5d0d26d8b8428496439f67c3b41866729f91e1c4fde1a85942ac5b77f85
+Content-Hash: blake3:9388af42e72774e514f54cc4e9007ec6820e31b0770d242b094c9cda4df42cd9
+Source-Hash: blake3:2b462d1b02a1ab5d79846300c2f52cc09163d06fcce55ca3d81d21c322607bd8
 Schema-Version: v1
 -->
 
@@ -12,6 +12,9 @@ For object-storage/GitHub Actions, use two scoped tokens: repository
 `CLOUDFLARE_API_TOKEN_READ` with DNS/Zone Settings Read for plan, and
 `CLOUDFLARE_API_TOKEN` with Edit only in the exact-main `production` environment for apply.
 Remove repository copies of the edit token; never reuse it for branch plans.
+Both names are defaults: the README `secret_names` map renames them through
+`cloudflare_read_token` and `cloudflare_write_token` ([config.md](config.md)); the same
+scopes apply to the renamed secrets.
 See [the credential tiers and migration](docs/object-storage-ci.md#terraform-providers).
 
 Deep dive for [Phase 2](../../infra-setup/SKILL.md) of the infra-skills:infra-setup skill. What the

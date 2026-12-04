@@ -124,6 +124,7 @@ class NewProviderFlowTests(unittest.TestCase):
                     "NEW_PROVIDER_SECRETS": "[]",
                      "NEW_PROVIDER_CREDENTIALS_VERIFIED_AT": verified_at,
                      "NEW_PROVIDER_CREDENTIALS_BACKEND": "object-storage",
+                    "INFRA_REFERENCES": str(LEAF_CLOUD.parent.parent),
                 },
                 capture_output=True,
                 text=True,

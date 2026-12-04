@@ -576,6 +576,76 @@ class WorkflowSetupTests(unittest.TestCase):
         self.apply.write_text(head + f'\n  apply-{leaf}:\n' + job)
         self.commit()
 
+    PAKETMUTFAK_NAMES = json.dumps({'cloudflare_read_token': 'CLOUDFLARE_PLAN_API_TOKEN',
+                                    'github_read_app_id': 'GH_PLAN_APP_ID',
+                                    'github_read_installation_id': 'GH_PLAN_APP_INSTALLATION_ID',
+                                    'github_read_pem': 'GH_PLAN_APP_PEM'})
+
+    def test_renamed_credentials_and_variable_app_ids_are_accepted(self) -> None:
+        plan = self.plan.read_text()
+        for old, new in (('secrets.CLOUDFLARE_API_TOKEN_READ', 'secrets.CLOUDFLARE_PLAN_API_TOKEN'),
+                         ('secrets.GH_APP_READ_ID', 'vars.GH_PLAN_APP_ID'),
+                         ('secrets.GH_APP_READ_INSTALLATION_ID', 'vars.GH_PLAN_APP_INSTALLATION_ID'),
+                         ('secrets.GH_APP_READ_PEM', 'secrets.GH_PLAN_APP_PEM')):
+            self.assertIn(old, plan)
+            plan = plan.replace(old, new)
+        self.plan.write_text(plan)
+        apply = self.apply.read_text()
+        for old, new in (('secrets.GH_APP_ID', 'vars.GH_APP_ID'),
+                         ('secrets.GH_APP_INSTALLATION_ID', 'vars.GH_APP_INSTALLATION_ID')):
+            self.assertIn(old, apply)
+            apply = apply.replace(old, new)
+        self.apply.write_text(apply)
+        self.commit()
+        self.assertEqual(self.check().returncode, 1)  # the defaults still apply without the map
+        result = self.check(extra_env={'SECRET_NAMES': self.PAKETMUTFAK_NAMES})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A write credential under a configured name in a plan job is still refused.
+        self.plan.write_text(plan.replace('secrets.GH_PLAN_APP_PEM', 'secrets.GH_APP_PEM', 1))
+        self.commit()
+        self.assertEqual(self.check(extra_env={'SECRET_NAMES': self.PAKETMUTFAK_NAMES}).returncode, 1)
+
+    def apply_renamed_credentials(self) -> str:
+        plan = self.plan.read_text()
+        for old, new in (('secrets.CLOUDFLARE_API_TOKEN_READ', 'secrets.CLOUDFLARE_PLAN_API_TOKEN'),
+                         ('secrets.GH_APP_READ_ID', 'vars.GH_PLAN_APP_ID'),
+                         ('secrets.GH_APP_READ_INSTALLATION_ID', 'vars.GH_PLAN_APP_INSTALLATION_ID'),
+                         ('secrets.GH_APP_READ_PEM', 'secrets.GH_PLAN_APP_PEM')):
+            plan = plan.replace(old, new)
+        apply = self.apply.read_text()
+        for old, new in (('secrets.GH_APP_ID', 'vars.GH_APP_ID'),
+                         ('secrets.GH_APP_INSTALLATION_ID', 'vars.GH_APP_INSTALLATION_ID')):
+            apply = apply.replace(old, new)
+        self.apply.write_text(apply)
+        self.plan.write_text(plan)
+        return plan
+
+    def test_a_quoted_vars_string_is_not_a_variable_reference(self) -> None:
+        plan = self.apply_renamed_credentials()
+        self.commit()
+        self.assertEqual(self.check(extra_env={'SECRET_NAMES': self.PAKETMUTFAK_NAMES}).returncode, 0)
+        self.plan.write_text(plan.replace('${{ vars.GH_PLAN_APP_ID }}', "${{ 'vars.GH_PLAN_APP_ID' }}"))
+        self.commit()
+        self.assertEqual(self.check(extra_env={'SECRET_NAMES': self.PAKETMUTFAK_NAMES}).returncode, 1)
+        # Whitespace inside a direct reference is still direct.
+        self.plan.write_text(plan.replace('${{ vars.GH_PLAN_APP_ID }}', '${{vars.GH_PLAN_APP_ID}}'))
+        self.commit()
+        self.assertEqual(self.check(extra_env={'SECRET_NAMES': self.PAKETMUTFAK_NAMES}).returncode, 0)
+
+    def test_lowercase_configured_names_match_case_insensitive_references(self) -> None:
+        plan = self.apply_renamed_credentials()
+        for name in ('CLOUDFLARE_PLAN_API_TOKEN', 'GH_PLAN_APP_ID', 'GH_PLAN_APP_INSTALLATION_ID',
+                     'GH_PLAN_APP_PEM'):
+            plan = plan.replace(f'.{name} ', f'.{name.lower()} ')
+        self.plan.write_text(plan)
+        self.commit()
+        names = json.dumps({key: value.lower() for key, value in json.loads(self.PAKETMUTFAK_NAMES).items()})
+        result = self.check(extra_env={'SECRET_NAMES': names})
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_invalid_secret_names_cannot_be_verified(self) -> None:
+        self.assertEqual(self.check(extra_env={'SECRET_NAMES': '{"bogus":"X"}'}).returncode, 2)
+
     def test_apply_jobs_use_the_leafs_mapped_environment(self) -> None:
         mapped = {'APPLY_ENVIRONMENTS': '{"cloudflare":"terraform-cloudflare"}'}
         # The shipped template still says production, which the map no longer allows.

@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:08840a8015c4d6623c6c295a30d3e92cb869cbbc3d74852f85502bef527e0cff
-Source-Hash: blake3:164de5d0d26d8b8428496439f67c3b41866729f91e1c4fde1a85942ac5b77f85
+Content-Hash: blake3:dc1a31578e37ffb0a5f2ad75f2a99d6b423b0ef9fc630c1a97da830d07a63724
+Source-Hash: blake3:2b462d1b02a1ab5d79846300c2f52cc09163d06fcce55ca3d81d21c322607bd8
 Schema-Version: v1
 -->
 
@@ -100,7 +100,12 @@ A HUMAN stores the read-only Cloudflare token as `CLOUDFLARE_API_TOKEN_READ` and
 read-only GitHub App as `GH_APP_READ_ID`, `GH_APP_READ_INSTALLATION_ID`, `GH_APP_READ_PEM`
 repository secrets. Write credentials `CLOUDFLARE_API_TOKEN`, `GH_APP_ID`,
 `GH_APP_INSTALLATION_ID`, `GH_APP_PEM` exist only in production, with no repository or
-accessible organization copies. See the template's variable mapping; the App
+accessible organization copies. These are the default names: the README `secret_names` map
+renames any of them (see [config.md](config.md)), and the App ID and installation ID may be
+Actions variables instead of secrets because they are public. For `gcs`, the workflows may
+instead carry the workload identity provider and service account as literals, so no
+`GCP_*` secrets are needed (see [Literal keyless coordinates](docs/object-storage-ci.md#literal-keyless-coordinates)).
+See the template's variable mapping; the App
 PEM is a multiline value, including its BEGIN/END delimiters. Never echo or return secret
 values to the agent. For additional providers, use `credential_secrets` from their config
 entry with scope=plan/apply; the manifest checks placement, required names and the committed `credentials_verified_at`
