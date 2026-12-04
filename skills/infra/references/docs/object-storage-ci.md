@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:0e1d569a90225470e7dc79ebd3990d13a2c562e83c5df36c0baad7bcee19ee24
-Source-Hash: blake3:34fbccc3f2d072b71c6c4aef60faddd15af4dadcf648af4c4aeb340e7317c481
+Content-Hash: blake3:dfac574423cf56ed4b9218788100c28a3e8236cde5093b624436fd268a36e57b
+Source-Hash: blake3:eaceb712cd312ed9ae3b32c82060ab7cee270b1b75b38a0e56e16096b077e105
 Schema-Version: v1
 -->
 
@@ -679,6 +679,11 @@ required_status_checks {
   ]
 }
 ```
+
+The two `validate` contexts may be left out when the aggregate already fails on them:
+`validate` is in its `needs:`, the validate job has no `if:` or `continue-on-error:`, and its first step fails on
+any failed or cancelled need, as the template's does. Then `contexts = ["plan"]` is enough,
+and it also covers additional providers' validate legs.
 
 Replace the migrated leaf's HCP context in the backend cutover PR, after uploading and verifying its state and obtaining a successful Actions leaf plan.
 For Terraform-managed protection, the merge's apply installs the new checks; for manually managed protection, coordinate the settings update with the merge.
