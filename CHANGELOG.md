@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/hasansezertasan/infra-skills/compare/v0.7.0...v0.8.0) (2026-12-04)
+
+
+### Features
+
+* **gha:** configurable secret names and keyless WIF literals ([#188](https://github.com/hasansezertasan/infra-skills/issues/188)) ([de48004](https://github.com/hasansezertasan/infra-skills/commit/de480041d516a0ef4b091ff13dda69f8616981bf))
+* **gha:** skip the route step when no leaf routes to HCP ([#187](https://github.com/hasansezertasan/infra-skills/issues/187)) ([daf6e47](https://github.com/hasansezertasan/infra-skills/commit/daf6e470f34cfafb9f60b461eb86f8ff0c8c874e))
+
 ## [0.7.0](https://github.com/hasansezertasan/infra-skills/compare/v0.6.0...v0.7.0) (2026-12-02)
 
 
