@@ -673,6 +673,11 @@ required_status_checks {
 }
 ```
 
+The two `validate` contexts may be left out when the aggregate already fails on them:
+`validate` is in its `needs:`, the validate job has no `needs:`, `if:` or `continue-on-error:`, the aggregate has no `if:` or `continue-on-error:` beyond its own `if: always()`, and the `plan` job's first step fails on
+any failed or cancelled need, as the template's does. Then `contexts = ["plan"]` is enough,
+and it also covers additional providers' validate legs.
+
 Replace the migrated leaf's HCP context in the backend cutover PR, after uploading and verifying its state and obtaining a successful Actions leaf plan.
 For Terraform-managed protection, the merge's apply installs the new checks; for manually managed protection, coordinate the settings update with the merge.
 While HCP is locked its speculative plan can still satisfy the old context on the cutover PR; verify this before merge.

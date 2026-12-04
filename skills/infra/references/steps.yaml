@@ -1848,8 +1848,11 @@ steps:
     why: Branch protection must reference the actual job names from the workflows.
     run: |
       In terraform/github/branch_protection.tf, ensure required_status_checks
-      includes the published job contexts: "validate (cloudflare)", "validate (github)",
-      and "plan" (the aggregate check from terraform-plan.yml).
+      includes "plan" (the aggregate check from terraform-plan.yml). Also require
+      "validate (cloudflare)" and "validate (github)", unless the aggregate already covers
+      validation: `validate` in its `needs:`, no `needs:`, `if:` or `continue-on-error:`
+      anywhere in the validate job, none in the aggregate beyond its `if: always()`, and the
+      template's step that fails on any failed or cancelled need.
       In mixed mode retain the HCP context for remaining HCP leaves as well.
       The GitHub leaf's backend does not select the repository's protection mechanism.
       Verify the aggregate covers every object-storage leaf including additional providers.
@@ -1859,8 +1862,40 @@ steps:
       test -f terraform/github/branch_protection.tf || exit 1
       contexts=$(sed -n '/required_status_checks/,/}/p' terraform/github/branch_protection.tf)
       echo "$contexts" | grep -q '"plan"' || exit 1
-      echo "$contexts" | grep -q '"validate (cloudflare)"' || exit 1
-      echo "$contexts" | grep -q '"validate (github)"' || exit 1
+      if ! { echo "$contexts" | grep -q '"validate (cloudflare)"' &&
+             echo "$contexts" | grep -q '"validate (github)"'; }; then
+        # Without the validate contexts, `plan` must itself fail when validate fails.
+        # CRLF checkouts are supported (workflow-routing.sh normalizes them too).
+        job() {
+          awk -v name="$1" '
+            {sub(/\r$/, "")}
+            /^jobs:/ {jobs=1; next}
+            /^[^[:space:]#]/ {jobs=0}
+            jobs && /^  [a-zA-Z0-9_-]+:/ {inside=($0 == "  " name ":")}
+            jobs && inside {print}
+          ' .github/workflows/terraform-plan.yml
+        }
+        aggregate=$(job plan); validate=$(job validate)
+        [ -n "$validate" ] || exit 1
+        # A needs can skip validate (a skipped need skips it), and an if or
+        # continue-on-error can skip it or turn its failure into success, in any
+        # key form: after a list dash, or inside a flow mapping.
+        printf '%s\n' "$validate" | grep -Eq "(^ +(- +)?|[{,][[:space:]]*)(\\?|[\"']?(if|needs|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
+        [ "$(printf '%s\n' "$aggregate" | grep -c '^    needs:' || true)" = 1 ] || exit 1
+        printf '%s\n' "$aggregate" | sed -n 's/^    needs: //p' |
+          grep -Eq '^\[([^]]*, )?validate(, [^]]*)?\][[:space:]]*$' || exit 1
+        printf '%s\n' "$aggregate" | grep -Fxq '    if: always()' || exit 1
+        # Nothing else in the aggregate may skip a step or swallow its failure.
+        printf '%s\n' "$aggregate" | grep -v '^    if: always()$' |
+          grep -Eq "(^ +(- +)?|[{,][[:space:]]*)(\\?|[\"']?(if|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
+        printf '%s\n' "$aggregate" | grep -Fxq "          failures=\$(echo '\${{ toJson(needs) }}' | jq -r 'to_entries[] | select(.value.result == \"failure\" or .value.result == \"cancelled\") | .key')" || exit 1
+        printf '%s\n' "$aggregate" | awk '
+          $0 == "          if [ -n \"$failures\" ]; then" {inside=1; count++; next}
+          inside && /^            exit 1$/ {fails++}
+          inside && /^          fi$/ {inside=0}
+          END {if (count != 1 || fails != 1) exit 1}
+        ' || exit 1
+      fi
       # Live verification is deferred to workflow execution - if protection isn't applied,
       # PRs will merge without required checks which is immediately visible.
       # The HCL source-of-truth above ensures the Terraform run will configure it correctly.
