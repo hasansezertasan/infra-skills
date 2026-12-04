@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/hasansezertasan/infra-skills/compare/v0.8.0...v0.8.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **gha:** accept a plan aggregate that needs validate in status-check-gha ([#193](https://github.com/hasansezertasan/infra-skills/issues/193)) ([cfd8c2a](https://github.com/hasansezertasan/infra-skills/commit/cfd8c2a09bb5cb5ffcafcb259da452e489a66368))
+
 ## [0.8.0](https://github.com/hasansezertasan/infra-skills/compare/v0.7.0...v0.8.0) (2026-12-04)
 
 
