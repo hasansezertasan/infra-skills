@@ -88,6 +88,19 @@ class StatusCheckGhaTests(unittest.TestCase):
             'validate step continues on error': TEMPLATE.replace(
                 '      - name: Terraform Format\n',
                 '      - name: Terraform Format\n        continue-on-error: true\n', 1),
+            'validate job needs a skippable job': self.edit(
+                '  validate:\n    runs-on: ubuntu-latest',
+                '  validate:\n    needs: plan-cloudflare\n    runs-on: ubuntu-latest'),
+            'evaluation step skipped': self.edit(
+                '      - name: Evaluate prerequisite job statuses\n',
+                '      - name: Evaluate prerequisite job statuses\n        if: false\n'),
+            'evaluation step continues on error': self.edit(
+                '      - name: Evaluate prerequisite job statuses\n',
+                '      - name: Evaluate prerequisite job statuses\n        continue-on-error: true\n'),
+            'aggregate continues on error': self.edit(
+                '    needs: [changes, plan-cloudflare, plan-github, validate]\n    if: always()\n',
+                '    needs: [changes, plan-cloudflare, plan-github, validate]\n    if: always()\n'
+                '    continue-on-error: true\n'),
             'no validate job': TEMPLATE.replace('\n  validate:\n', '\n  validated:\n', 1),
         }
         for name, workflow in cases.items():
