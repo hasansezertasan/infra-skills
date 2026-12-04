@@ -1876,15 +1876,16 @@ steps:
         aggregate=$(job plan); validate=$(job validate)
         [ -n "$validate" ] || exit 1
         # A needs can skip validate (a skipped need skips it), and an if or
-        # continue-on-error can skip it or turn its failure into success.
-        printf '%s\n' "$validate" | grep -Eq "^ +(- )?(\\?|[\"']?(if|needs|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
+        # continue-on-error can skip it or turn its failure into success, in any
+        # key form: after a list dash, or inside a flow mapping.
+        printf '%s\n' "$validate" | grep -Eq "(^ +(- +)?|[{,][[:space:]]*)(\\?|[\"']?(if|needs|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
         [ "$(printf '%s\n' "$aggregate" | grep -c '^    needs:' || true)" = 1 ] || exit 1
         printf '%s\n' "$aggregate" | sed -n 's/^    needs: //p' |
           grep -Eq '^\[([^]]*, )?validate(, [^]]*)?\][[:space:]]*$' || exit 1
         printf '%s\n' "$aggregate" | grep -Fxq '    if: always()' || exit 1
         # Nothing else in the aggregate may skip a step or swallow its failure.
         printf '%s\n' "$aggregate" | grep -v '^    if: always()$' |
-          grep -Eq "^ +(- )?(\\?|[\"']?(if|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
+          grep -Eq "(^ +(- +)?|[{,][[:space:]]*)(\\?|[\"']?(if|continue-on-error)[\"']?[[:space:]]*:)" && exit 1
         printf '%s\n' "$aggregate" | grep -Fxq "          failures=\$(echo '\${{ toJson(needs) }}' | jq -r 'to_entries[] | select(.value.result == \"failure\" or .value.result == \"cancelled\") | .key')" || exit 1
         printf '%s\n' "$aggregate" | awk '
           $0 == "          if [ -n \"$failures\" ]; then" {inside=1; count++; next}

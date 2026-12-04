@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:3916c46337a576a9d020ccf1d202619b8e78e852adc0ce605eb1adfa34a4c802
-Source-Hash: blake3:ef00565bbd188eaa2d0823e2f392d5c41ddce62756f31d48beef7bda9ad2ef59
+Content-Hash: blake3:7db9d56b78cf0ceb56811b1f787cba6b63128cfdcb35426ce2c18e41e74e53e6
+Source-Hash: blake3:229367ca3f42351090d2da7746e8aaa86071a64e2ea996c948980259026717c1
 Schema-Version: v1
 -->
 
@@ -681,7 +681,7 @@ required_status_checks {
 ```
 
 The two `validate` contexts may be left out when the aggregate already fails on them:
-`validate` is in its `needs:`, the validate job has no `needs:`, `if:` or `continue-on-error:`, the aggregate has no `if:` or `continue-on-error:` beyond its own `if: always()`, and its first step fails on
+`validate` is in its `needs:`, the validate job has no `needs:`, `if:` or `continue-on-error:`, the aggregate has no `if:` or `continue-on-error:` beyond its own `if: always()`, and the `plan` job's first step fails on
 any failed or cancelled need, as the template's does. Then `contexts = ["plan"]` is enough,
 and it also covers additional providers' validate legs.
 

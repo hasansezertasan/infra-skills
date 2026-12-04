@@ -674,7 +674,7 @@ required_status_checks {
 ```
 
 The two `validate` contexts may be left out when the aggregate already fails on them:
-`validate` is in its `needs:`, the validate job has no `needs:`, `if:` or `continue-on-error:`, the aggregate has no `if:` or `continue-on-error:` beyond its own `if: always()`, and its first step fails on
+`validate` is in its `needs:`, the validate job has no `needs:`, `if:` or `continue-on-error:`, the aggregate has no `if:` or `continue-on-error:` beyond its own `if: always()`, and the `plan` job's first step fails on
 any failed or cancelled need, as the template's does. Then `contexts = ["plan"]` is enough,
 and it also covers additional providers' validate legs.
 

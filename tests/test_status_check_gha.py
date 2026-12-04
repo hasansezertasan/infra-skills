@@ -101,6 +101,16 @@ class StatusCheckGhaTests(unittest.TestCase):
                 '    needs: [changes, plan-cloudflare, plan-github, validate]\n    if: always()\n',
                 '    needs: [changes, plan-cloudflare, plan-github, validate]\n    if: always()\n'
                 '    continue-on-error: true\n'),
+            'validate step skipped in a flow mapping': TEMPLATE.replace(
+                '      - name: Terraform Format\n',
+                '      - {if: false, name: Skipped}\n      - name: Terraform Format\n', 1),
+            'validate step key after a wide dash': TEMPLATE.replace(
+                '      - name: Terraform Format\n',
+                '      -   continue-on-error: true\n          name: Terraform Format\n', 1),
+            'evaluation step muted in a flow mapping': self.edit(
+                '      - name: Evaluate prerequisite job statuses\n',
+                '      - {name: Pre, continue-on-error: true, run: exit 0}\n'
+                '      - name: Evaluate prerequisite job statuses\n'),
             'no validate job': TEMPLATE.replace('\n  validate:\n', '\n  validated:\n', 1),
         }
         for name, workflow in cases.items():
