@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:eedaedf4b8f0951251489ea302ea9b98cfbc5364fefae57c1c471500b942cf9d",
+  "source_hash": "blake3:26acbc5bd30c37d2955921ab4a6376ee01909d145a1f38379fa4d8fc8c3c27c9",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -19,7 +19,7 @@
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:c8e391b4f02d01b67108e7b5728782196b01fc5c9bf84ab83d9c3520825edb6d",
+      "content_hash": "blake3:5e4098b35cf827393926fba817105fe889080a4f7b0dee2eaac1fb7063882aab",
       "mode": "0644"
     },
     "skills/infra-add/SKILL.md": {
@@ -69,6 +69,10 @@
     "skills/infra/references/checks/gha-latest-runs.sh": {
       "content_hash": "blake3:8b17720aed2239e38860f560295478e872424bc7fb8e213e0b3b94936179c5ea",
       "mode": "0755"
+    },
+    "skills/infra/references/checks/gha-plan-evidence.sh": {
+      "content_hash": "blake3:7af5a5f4cbb88fd48744a594f6853cea0038db6b64f9cc4abf17b93daf03247c",
+      "mode": "0644"
     },
     "skills/infra/references/checks/gha-provider-safety.sh": {
       "content_hash": "blake3:be13855bbbb7385f9eaffbbbed2488e6b943feedff1dd73ac97e687aa9bd991f",
@@ -231,7 +235,7 @@
       "mode": "0644"
     },
     "skills/infra/references/object-storage.md": {
-      "content_hash": "blake3:dc1a31578e37ffb0a5f2ad75f2a99d6b423b0ef9fc630c1a97da830d07a63724",
+      "content_hash": "blake3:2e98eafcef853917bf91d034237079bfdb40cc07e58d1353ecf39a1c4730c5dd",
       "mode": "0644"
     },
     "skills/infra/references/operations.md": {
@@ -247,7 +251,7 @@
       "mode": "0644"
     },
     "skills/infra/references/steps.yaml": {
-      "content_hash": "blake3:00f72c47f8fa186a5905e750bdace894e8f979c7817d9e9bea48606baf7d58ef",
+      "content_hash": "blake3:bcd476fb635e136ce3ed54209b5830e2dc91d133b39af30c1c4327689a60ef7c",
       "mode": "0644"
     },
     "skills/infra/references/templates/apps/terraform-apply.json": {
