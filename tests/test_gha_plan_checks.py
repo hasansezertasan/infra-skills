@@ -266,7 +266,7 @@ esac
         self.commit('unrelated change', 'notes.txt')
         subprocess.run(['git', 'switch', '-q', '-'], cwd=self.checkout, check=True)
         changed = self.commit_leaf_change()
-        subprocess.run(['git', 'merge', '-q', '--no-ff', '--no-commit', 'side'], cwd=self.checkout, check=True)
+        subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'merge', '-q', '--no-ff', '--no-commit', 'side'], cwd=self.checkout, check=True)
         subprocess.run(['git', 'checkout', base, '--', 'terraform'], cwd=self.checkout, check=True)
         for provider_name in ('cloudflare', 'github', 'gcp'):
             (self.checkout / f'terraform/{provider_name}/main.tf').unlink()
