@@ -131,11 +131,13 @@ Push the branch and dispatch `terraform-plan.yml` with the explicit branch ref w
 PR run exists. Find the newest applicable `pull_request` or `workflow_dispatch` run on
 that branch; verify its SHA includes the newest relevant input commit and has a successful
 `plan-<leaf>` job. A successful aggregate with a skipped leaf is not plan evidence.
-When no plan run covers that commit, as on `main` right after a merge (a push runs
-`terraform-apply.yml`, not a plan), a successful `apply-<leaf>` job on `main` counts if
-its commit sits between the newest relevant input commit and HEAD, because every apply
-job plans first ([apply evidence](checks/gha-apply-evidence.sh)). A covering plan run
-that failed stays red; apply evidence never overrides it.
+When no plan run decides that commit, as on `main` right after a merge (a push runs
+`terraform-apply.yml`, not a plan), apply evidence decides instead, because every apply
+job plans first ([apply evidence](checks/gha-apply-evidence.sh)): the newest finished
+`apply-<leaf>` job on `main` whose commit sits between the newest relevant input commit
+and HEAD. A covering plan run decides nothing while it is in flight, cancelled, or skipped
+this leaf. A covering plan run that failed stays red, and so does a newer failed
+`apply-<leaf>`; an older success never overrides either.
 Read that job's logs without posting credential-bearing output to public comments.
 Older green runs cannot override newer failures.
 

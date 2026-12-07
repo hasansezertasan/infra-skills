@@ -15,9 +15,16 @@
 #
 # Usage: gha-apply-evidence.sh <leaf> <target-sha>
 #
+# Runs are judged newest first, by the apply-<leaf> job alone: every apply run applies
+# every leaf, so a run that failed overall can still hold a good apply-<leaf> job, and a
+# run that succeeded overall says nothing about a newer one. The first in-range run whose
+# apply-<leaf> job finished decides: success is evidence, a failure is a finding that no
+# older success may hide. Cancelled, skipped and in-flight jobs decide nothing.
+#
 # Exit codes:
-#   0  a successful apply-<leaf> job ran at a commit between <target-sha> and HEAD
-#   1  no such job among the newest successful apply runs on main
+#   0  the newest finished apply-<leaf> job between <target-sha> and HEAD succeeded
+#   1  it failed, or none is among the newest 100 apply runs on main, or GitHub has not
+#      registered terraform-apply.yml yet (no apply has ever run)
 #   2  COULD NOT VERIFY — missing input, a gh read failed, or git could not evaluate
 #      ancestry (a shallow clone). Never evidence of a missing apply.
 set -u
@@ -29,12 +36,23 @@ leaf=${1:-}
 target=${2:-}
 [ -n "$leaf" ] && [ -n "$target" ] || cannot_verify 'usage: gha-apply-evidence.sh <leaf> <target-sha>'
 
-# Push and workflow_dispatch runs both apply main, so both count. --status success spends
-# the --limit budget only on runs that can match.
+err=$(mktemp) || cannot_verify 'mktemp failed'
+trap 'rm -f "$err"' EXIT
+# No --status filter: the run's overall outcome is not the leaf's (see above).
 runs=$(gh run list --repo "$REPO" --workflow terraform-apply.yml --branch main \
-  --status success --limit 50 --json databaseId,headSha \
-  -q '.[] | "\(.databaseId) \(.headSha)"' 2>/dev/null) ||
-  cannot_verify 'apply runs on main could not be read'
+  --limit 100 --json databaseId,headSha \
+  -q '.[] | "\(.databaseId) \(.headSha)"' 2>"$err")
+case $? in
+  0) : ;;
+  *)
+    # GitHub does not know a workflow file that was only committed to a branch and never
+    # ran: during first setup that means no apply evidence yet, not an unreadable API.
+    if grep -q 'could not find any workflows named' "$err"; then
+      echo "no plan run covers this revision and terraform-apply.yml has never run; dispatch terraform-plan.yml on this branch" >&2
+      exit 1
+    fi
+    cannot_verify 'apply runs on main could not be read' ;;
+esac
 
 # Returns 0 when $1 is an ancestor of (or equal to) $2, 1 when not; exits 2 otherwise.
 is_ancestor() {
@@ -57,15 +75,19 @@ for line in $runs; do
   git --no-optional-locks cat-file -e "$run_sha^{commit}" 2>/dev/null || continue
   is_ancestor "$target" "$run_sha" || continue
   is_ancestor "$run_sha" HEAD || continue
-  jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-    -q ".jobs[] | select(.name==\"apply-$leaf\" and .conclusion==\"success\") | .name" 2>/dev/null) ||
+  conclusion=$(gh run view "$run_id" --repo "$REPO" --json jobs \
+    -q "[.jobs[] | select(.name==\"apply-$leaf\") | .conclusion // \"\"][0] // \"\"" 2>/dev/null) ||
     cannot_verify "apply run $run_id could not be read"
-  if printf '%s\n' "$jobs" | grep -Fxq "apply-$leaf"; then
-    echo "apply-$leaf passed in apply run $run_id at $run_sha, which covers this revision"
-    exit 0
-  fi
+  case $conclusion in
+    success)
+      echo "apply-$leaf passed in apply run $run_id at $run_sha, which covers this revision"
+      exit 0 ;;
+    failure|timed_out|startup_failure)
+      echo "apply-$leaf $conclusion in apply run $run_id at $run_sha, the newest finished apply covering this revision" >&2
+      exit 1 ;;
+  esac
 done
 IFS=$old_ifs
 
-echo "no plan run and no successful apply-$leaf run covers this revision; dispatch terraform-plan.yml on this branch" >&2
+echo "no plan run and no finished apply-$leaf job among the newest 100 apply runs on main covers this revision; dispatch terraform-plan.yml on this branch" >&2
 exit 1

@@ -1781,19 +1781,28 @@ steps:
         run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
         conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
         # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-        anc_rc=$?
-        [ "$anc_rc" -le 1 ] || exit 2
+        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
+        anc_rc=1
+        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
+          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
+          anc_rc=$?
+          [ "$anc_rc" -le 1 ] || exit 2
+        fi
         if [ "$anc_rc" -eq 0 ]; then
-          # A plan run that covers this revision and failed is a finding; apply evidence never hides it.
-          [ "$conclusion" = "success" ] || exit 1
-          jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-            -q '.jobs[] | select(.name=="plan-cloudflare" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
-          printf '%s\n' "$jobs" | grep -Fxq 'plan-cloudflare' && exit 0
+          case $conclusion in
+            # A covering plan run that failed is a finding; apply evidence never hides it.
+            failure|timed_out|startup_failure) exit 1 ;;
+            success)
+              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
+                -q '.jobs[] | select(.name=="plan-cloudflare" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
+              printf '%s\n' "$jobs" | grep -Fxq 'plan-cloudflare' && exit 0 ;;
+          esac
+          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
+          # the run decides nothing, so apply evidence may.
         fi
       fi
-      # No plan run covers this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a successful apply between target_sha and HEAD counts.
+      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
+      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
       sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" cloudflare "$target_sha"
     produces: green plan for cloudflare in GitHub Actions
     docs: docs/object-storage-ci.md#github-actions
@@ -1837,19 +1846,28 @@ steps:
         run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
         conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
         # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-        anc_rc=$?
-        [ "$anc_rc" -le 1 ] || exit 2
+        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
+        anc_rc=1
+        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
+          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
+          anc_rc=$?
+          [ "$anc_rc" -le 1 ] || exit 2
+        fi
         if [ "$anc_rc" -eq 0 ]; then
-          # A plan run that covers this revision and failed is a finding; apply evidence never hides it.
-          [ "$conclusion" = "success" ] || exit 1
-          jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-            -q '.jobs[] | select(.name=="plan-github" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
-          printf '%s\n' "$jobs" | grep -Fxq 'plan-github' && exit 0
+          case $conclusion in
+            # A covering plan run that failed is a finding; apply evidence never hides it.
+            failure|timed_out|startup_failure) exit 1 ;;
+            success)
+              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
+                -q '.jobs[] | select(.name=="plan-github" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
+              printf '%s\n' "$jobs" | grep -Fxq 'plan-github' && exit 0 ;;
+          esac
+          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
+          # the run decides nothing, so apply evidence may.
         fi
       fi
-      # No plan run covers this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a successful apply between target_sha and HEAD counts.
+      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
+      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
       sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" github "$target_sha"
     produces: green plan for github in GitHub Actions
     docs: docs/object-storage-ci.md#github-actions
@@ -3908,19 +3926,28 @@ steps:
         run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
         conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
         # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-        anc_rc=$?
-        [ "$anc_rc" -le 1 ] || exit 2
+        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
+        anc_rc=1
+        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
+          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
+          anc_rc=$?
+          [ "$anc_rc" -le 1 ] || exit 2
+        fi
         if [ "$anc_rc" -eq 0 ]; then
-          # A plan run that covers this revision and failed is a finding; apply evidence never hides it.
-          [ "$conclusion" = "success" ] || exit 1
-          jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-            -q ".jobs[] | select(.name==\"plan-$NEW_PROVIDER\" and .conclusion==\"success\") | .name" 2>/dev/null) || exit 2
-          printf '%s\n' "$jobs" | grep -Fxq "plan-$NEW_PROVIDER" && exit 0
+          case $conclusion in
+            # A covering plan run that failed is a finding; apply evidence never hides it.
+            failure|timed_out|startup_failure) exit 1 ;;
+            success)
+              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
+                -q ".jobs[] | select(.name==\"plan-$NEW_PROVIDER\" and .conclusion==\"success\") | .name" 2>/dev/null) || exit 2
+              printf '%s\n' "$jobs" | grep -Fxq "plan-$NEW_PROVIDER" && exit 0 ;;
+          esac
+          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
+          # the run decides nothing, so apply evidence may.
         fi
       fi
-      # No plan run covers this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a successful apply between target_sha and HEAD counts.
+      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
+      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
       sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" "$NEW_PROVIDER" "$target_sha"
     produces: green plan for new provider leaf in GitHub Actions
     docs: docs/object-storage-state.md#object-storage-backend
