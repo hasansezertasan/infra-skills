@@ -44,7 +44,7 @@ Thirty-seven of the 68 have no such header — the outputs that are not Markdown
 `checks/hcp-bootstrap-workspaces.sh`, `checks/leaf-cloud.sh`,
 `checks/hcp-github-app.sh`, `checks/hcp-current-plan.sh`,
 `checks/provider-requirements.sh`, `checks/gha-latest-runs.sh`,
-`checks/gha-provider-safety.sh`, `checks/gha-apply-evidence.sh`, `checks/gha-apply-gate.sh`,
+`checks/gha-provider-safety.sh`, `checks/gha-plan-evidence.sh`, `checks/gha-apply-gate.sh`,
 `checks/leaf-routing.sh`, `checks/workflow-routing.sh`, `checks/gha-workflows.sh`, `checks/job-if.awk`, `checks/state-transfer.sh`,
 `checks/template-contract.sh`, `copier-requirements.txt`,
 `templates/apps/terraform-plan.json`, `templates/apps/terraform-apply.json`,
@@ -123,7 +123,7 @@ is tracked and required — never delete `.agents/` wholesale.
 A script in `.ai-rulez/skills/infra/references/checks/` has a test named for it:
 `gha-apply-gate.sh` is run by `tests/test_gha_apply_gate.py`. The exceptions are
 `workflow-routing.sh` (`tests/test_gha_plan_checks.py` and `tests/test_leaf_routing.py`),
-`gha-apply-evidence.sh` (`tests/test_gha_plan_checks.py`),
+`gha-plan-evidence.sh` (`tests/test_gha_plan_checks.py`),
 `hcp-bootstrap-workspaces.sh` (`tests/test_leaf_routing.py`),
 `hcp-current-plan.sh` and `leaf-cloud.sh` (inside `tests/test_new_provider_flow.py`), and
 `hcp-github-app.sh`, which has no test.

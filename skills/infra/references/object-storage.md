@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:8f317dbeafe743891568ac2259f92ed31b6da22da945fb6aa13617db94903686
-Source-Hash: blake3:440ccc05043719173f0a28280e692a46823283b4a502a0c9e45c72244275e2f2
+Content-Hash: blake3:5df613384f3104b79c8d9931696dd28f4d3704023ac28617fb25b8b44a2f1433
+Source-Hash: blake3:9c8c17b25da9d8405921336e009ef36557f04fd49c37ec395ac723f4931bfec0
 Schema-Version: v1
 -->
 
@@ -138,13 +138,17 @@ Push the branch and dispatch `terraform-plan.yml` with the explicit branch ref w
 PR run exists. Find the newest applicable `pull_request` or `workflow_dispatch` run on
 that branch; verify its SHA includes the newest relevant input commit and has a successful
 `plan-<leaf>` job. A successful aggregate with a skipped leaf is not plan evidence.
-When no plan run decides that commit, as on `main` right after a merge (a push runs
-`terraform-apply.yml`, not a plan), apply evidence decides instead, because every apply
-job plans first ([apply evidence](checks/gha-apply-evidence.sh)): the newest finished
-`apply-<leaf>` job on `main` whose commit sits between the newest relevant input commit
-and HEAD. A covering plan run decides nothing while it is in flight, cancelled, or skipped
-this leaf. A covering plan run that failed stays red, and so does a newer failed
-`apply-<leaf>`; an older success never overrides either.
+A run covers HEAD only when its commit contains the newest relevant input commit and has
+the same relevant files as HEAD; ancestry alone is not enough after a merge. The newest
+covering plan run that finished decides ([plan evidence](checks/gha-plan-evidence.sh)).
+One in flight, cancelled, or that skipped this leaf decides nothing, unless its
+`plan-<leaf>` job already failed. When no plan run decides, as on `main` right after a
+merge (a push runs `terraform-apply.yml`, not a plan), the newest finished `apply-<leaf>`
+job on `main` that covers HEAD decides instead, because every apply job plans first.
+A failed covering plan or a newer failed `apply-<leaf>` stays red; an older success never
+overrides either. Apply evidence proves the configuration and the write credential only:
+the apply job never authenticates the read-only plan credential, which only a plan run
+proves ([Store-provider-credential](#store-provider-credential)).
 Read that job's logs without posting credential-bearing output to public comments.
 Older green runs cannot override newer failures.
 

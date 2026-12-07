@@ -1751,16 +1751,19 @@ steps:
     tri_state: true
     when: '[ "$CLOUDFLARE_BACKEND" = "object-storage" ]'
     title: verify plan for cloudflare via GitHub Actions
-    why: Proves the Cloudflare token and backend configuration end-to-end via CI.
+    why: Proves the Cloudflare token and backend configuration end-to-end via CI. Apply evidence on main proves the configuration and write credential, not the read-only plan credential.
     run: |
       Trigger or inspect the GitHub Actions plan workflow for terraform/cloudflare.
       You can dispatch it via `gh workflow run terraform-plan.yml --repo "$REPO" --ref "$(git branch --show-current)"` or open a PR.
       Verify that the plan-cloudflare job runs and finishes successfully.
     check: |
       sh "$INFRA_REFERENCES/checks/workflow-routing.sh" || exit $?
+      # The leaf's relevant committed inputs, including the workflows' shared destroy helper.
+      set -- terraform/cloudflare terraform/modules README.md mise.toml mise.lock \
+        .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml .github/scripts/terraform-destroy.cjs
       # Reject any dirty state in relevant paths (tracked changes, staged, or untracked files)
       # Fail closed: if git status fails, treat as dirty rather than clean
-      dirty_status=$(git status --porcelain -- terraform/cloudflare terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml) || {
+      dirty_status=$(git status --porcelain -- "$@") || {
         echo "git status failed - cannot verify working tree state" >&2
         exit 1
       }
@@ -1769,41 +1772,11 @@ steps:
         exit 1
       fi
       # Find the newest commit that changed relevant paths
-      target_sha=$(git log --format=%H -1 -- terraform/cloudflare terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml 2>/dev/null)
+      target_sha=$(git log --format=%H -1 -- "$@" 2>/dev/null)
       [ -n "$target_sha" ] || exit 1
-      # Get the newest run on the current branch (workflow_dispatch runs at HEAD, not target_sha)
-      branch=$(git branch --show-current 2>/dev/null || git rev-parse --abbrev-ref HEAD)
-      run_info=$(gh run list --repo "$REPO" --workflow terraform-plan.yml --branch "$branch" --limit 10 \
-        --json databaseId,conclusion,event,headSha \
-        -q '[.[] | select(.event=="pull_request" or .event=="workflow_dispatch")][0]' 2>/dev/null) || exit 2
-      if [ -n "$run_info" ] && [ "$run_info" != null ]; then
-        run_id=$(printf '%s' "$run_info" | jq -er '.databaseId | select(type == "number")') || exit 2
-        run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
-        conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
-        # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
-        anc_rc=1
-        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
-          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-          anc_rc=$?
-          [ "$anc_rc" -le 1 ] || exit 2
-        fi
-        if [ "$anc_rc" -eq 0 ]; then
-          case $conclusion in
-            # A covering plan run that failed is a finding; apply evidence never hides it.
-            failure|timed_out|startup_failure) exit 1 ;;
-            success)
-              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-                -q '.jobs[] | select(.name=="plan-cloudflare" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
-              printf '%s\n' "$jobs" | grep -Fxq 'plan-cloudflare' && exit 0 ;;
-          esac
-          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
-          # the run decides nothing, so apply evidence may.
-        fi
-      fi
-      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
-      sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" cloudflare "$target_sha"
+      # A plan run on this branch, or else an apply run on main (a push to main runs the apply
+      # workflow, not a plan, and each apply job plans first), that ran these files as HEAD has them.
+      sh "$INFRA_REFERENCES/checks/gha-plan-evidence.sh" cloudflare "$target_sha" "$@"
     produces: green plan for cloudflare in GitHub Actions
     docs: docs/object-storage-ci.md#github-actions
 
@@ -1816,16 +1789,19 @@ steps:
     tri_state: true
     when: '[ "$GITHUB_BACKEND" = "object-storage" ]'
     title: verify plan for github via GitHub Actions
-    why: Proves the GitHub App credentials and backend configuration end-to-end via CI.
+    why: Proves the GitHub App credentials and backend configuration end-to-end via CI. Apply evidence on main proves the configuration and write credential, not the read-only plan credential.
     run: |
       Trigger or inspect the GitHub Actions plan workflow for terraform/github.
       You can dispatch it via `gh workflow run terraform-plan.yml --repo "$REPO" --ref "$(git branch --show-current)"` or open a PR.
       Verify that the plan-github job runs and finishes successfully.
     check: |
       sh "$INFRA_REFERENCES/checks/workflow-routing.sh" || exit $?
+      # The leaf's relevant committed inputs, including the workflows' shared destroy helper.
+      set -- terraform/github terraform/modules README.md mise.toml mise.lock \
+        .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml .github/scripts/terraform-destroy.cjs
       # Reject any dirty state in relevant paths (tracked changes, staged, or untracked files)
       # Fail closed: if git status fails, treat as dirty rather than clean
-      dirty_status=$(git status --porcelain -- terraform/github terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml) || {
+      dirty_status=$(git status --porcelain -- "$@") || {
         echo "git status failed - cannot verify working tree state" >&2
         exit 1
       }
@@ -1834,41 +1810,11 @@ steps:
         exit 1
       fi
       # Find the newest commit that changed relevant paths
-      target_sha=$(git log --format=%H -1 -- terraform/github terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml 2>/dev/null)
+      target_sha=$(git log --format=%H -1 -- "$@" 2>/dev/null)
       [ -n "$target_sha" ] || exit 1
-      # Get the newest run on the current branch (workflow_dispatch runs at HEAD, not target_sha)
-      branch=$(git branch --show-current 2>/dev/null || git rev-parse --abbrev-ref HEAD)
-      run_info=$(gh run list --repo "$REPO" --workflow terraform-plan.yml --branch "$branch" --limit 10 \
-        --json databaseId,conclusion,event,headSha \
-        -q '[.[] | select(.event=="pull_request" or .event=="workflow_dispatch")][0]' 2>/dev/null) || exit 2
-      if [ -n "$run_info" ] && [ "$run_info" != null ]; then
-        run_id=$(printf '%s' "$run_info" | jq -er '.databaseId | select(type == "number")') || exit 2
-        run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
-        conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
-        # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
-        anc_rc=1
-        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
-          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-          anc_rc=$?
-          [ "$anc_rc" -le 1 ] || exit 2
-        fi
-        if [ "$anc_rc" -eq 0 ]; then
-          case $conclusion in
-            # A covering plan run that failed is a finding; apply evidence never hides it.
-            failure|timed_out|startup_failure) exit 1 ;;
-            success)
-              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-                -q '.jobs[] | select(.name=="plan-github" and .conclusion=="success") | .name' 2>/dev/null) || exit 2
-              printf '%s\n' "$jobs" | grep -Fxq 'plan-github' && exit 0 ;;
-          esac
-          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
-          # the run decides nothing, so apply evidence may.
-        fi
-      fi
-      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
-      sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" github "$target_sha"
+      # A plan run on this branch, or else an apply run on main (a push to main runs the apply
+      # workflow, not a plan, and each apply job plans first), that ran these files as HEAD has them.
+      sh "$INFRA_REFERENCES/checks/gha-plan-evidence.sh" github "$target_sha" "$@"
     produces: green plan for github in GitHub Actions
     docs: docs/object-storage-ci.md#github-actions
 
@@ -3896,16 +3842,19 @@ steps:
     tri_state: true
     when: '[ "$NEW_PROVIDER_BACKEND" = "object-storage" ]'
     title: Verify plan on the new leaf in GitHub Actions
-    why: Proves the leaf, backend, and provider credentials end to end in CI.
+    why: Proves the leaf, backend, and provider credentials end to end in CI. Apply evidence on main proves the configuration and write credential, not the read-only plan credential.
     run: |
       Inspect the GitHub Actions plan workflow for terraform/$NEW_PROVIDER.
       Trigger via `gh workflow run terraform-plan.yml --repo "$REPO" --ref "$(git branch --show-current)"` or open a PR,
       and verify the plan job for $NEW_PROVIDER succeeds.
     check: |
       ROUTING_PROVIDER="$NEW_PROVIDER" sh "$INFRA_REFERENCES/checks/workflow-routing.sh" || exit $?
+      # The leaf's relevant committed inputs, including the workflows' shared destroy helper.
+      set -- "terraform/$NEW_PROVIDER" terraform/modules README.md mise.toml mise.lock \
+        .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml .github/scripts/terraform-destroy.cjs
       # Reject any dirty state in relevant paths (tracked changes, staged, or untracked files)
       # Fail closed: if git status fails, treat as dirty rather than clean
-      dirty_status=$(git status --porcelain -- "terraform/$NEW_PROVIDER" terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml) || {
+      dirty_status=$(git status --porcelain -- "$@") || {
         echo "git status failed - cannot verify working tree state" >&2
         exit 1
       }
@@ -3914,40 +3863,10 @@ steps:
         exit 1
       fi
       # Find the newest commit that changed relevant paths
-      target_sha=$(git log --format=%H -1 -- "terraform/$NEW_PROVIDER" terraform/modules README.md mise.toml mise.lock .github/workflows/terraform-plan.yml .github/workflows/terraform-apply.yml 2>/dev/null)
+      target_sha=$(git log --format=%H -1 -- "$@" 2>/dev/null)
       [ -n "$target_sha" ] || exit 1
-      # Get the newest run on the current branch (workflow_dispatch runs at HEAD, not target_sha)
-      branch=$(git branch --show-current 2>/dev/null || git rev-parse --abbrev-ref HEAD)
-      run_info=$(gh run list --repo "$REPO" --workflow terraform-plan.yml --branch "$branch" --limit 10 \
-        --json databaseId,conclusion,event,headSha \
-        -q '[.[] | select(.event=="pull_request" or .event=="workflow_dispatch")][0]' 2>/dev/null) || exit 2
-      if [ -n "$run_info" ] && [ "$run_info" != null ]; then
-        run_id=$(printf '%s' "$run_info" | jq -er '.databaseId | select(type == "number")') || exit 2
-        run_sha=$(printf '%s' "$run_info" | jq -er '.headSha | select(type == "string" and length > 0)') || exit 2
-        conclusion=$(printf '%s' "$run_info" | jq -r '.conclusion') || exit 2
-        # Does the run include the relevant changes (target_sha is ancestor of or equals run_sha)?
-        # A run at a commit this checkout lacks cannot be shown to; it decides nothing.
-        anc_rc=1
-        if git cat-file -e "$run_sha^{commit}" 2>/dev/null; then
-          git merge-base --is-ancestor "$target_sha" "$run_sha" 2>/dev/null
-          anc_rc=$?
-          [ "$anc_rc" -le 1 ] || exit 2
-        fi
-        if [ "$anc_rc" -eq 0 ]; then
-          case $conclusion in
-            # A covering plan run that failed is a finding; apply evidence never hides it.
-            failure|timed_out|startup_failure) exit 1 ;;
-            success)
-              jobs=$(gh run view "$run_id" --repo "$REPO" --json jobs \
-                -q ".jobs[] | select(.name==\"plan-$NEW_PROVIDER\" and .conclusion==\"success\") | .name" 2>/dev/null) || exit 2
-              printf '%s\n' "$jobs" | grep -Fxq "plan-$NEW_PROVIDER" && exit 0 ;;
-          esac
-          # Still running, cancelled, or a run that skipped this leaf (it did not change it):
-          # the run decides nothing, so apply evidence may.
-        fi
-      fi
-      # No plan run decides this revision. A push to main runs the apply workflow, not a plan,
-      # and each apply job plans first, so a finished apply between target_sha and HEAD decides.
-      sh "$INFRA_REFERENCES/checks/gha-apply-evidence.sh" "$NEW_PROVIDER" "$target_sha"
+      # A plan run on this branch, or else an apply run on main (a push to main runs the apply
+      # workflow, not a plan, and each apply job plans first), that ran these files as HEAD has them.
+      sh "$INFRA_REFERENCES/checks/gha-plan-evidence.sh" "$NEW_PROVIDER" "$target_sha" "$@"
     produces: green plan for new provider leaf in GitHub Actions
     docs: docs/object-storage-state.md#object-storage-backend

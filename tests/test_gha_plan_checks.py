@@ -34,7 +34,7 @@ class ActionsPlanEvidenceTests(unittest.TestCase):
                               capture_output=True, text=True).stdout.strip()
         # Execution routing has separate behavioral coverage. Isolate API failures here.
         (self.checkout / 'references/checks/workflow-routing.sh').write_text('#!/bin/sh\nexit 0\n')
-        shutil.copy(REFERENCES / 'checks/gha-apply-evidence.sh', self.checkout / 'references/checks/')
+        shutil.copy(REFERENCES / 'checks/gha-plan-evidence.sh', self.checkout / 'references/checks/')
         self.head = head
         gh_command = self.checkout / 'bin/gh'
         gh_command.write_text('''#!/bin/sh
@@ -50,13 +50,23 @@ case "$*" in
       printf '%s\\n' "$TEST_APPLY_LIST_STDERR" >&2; exit "$TEST_APPLY_LIST_EXIT"
     fi
     printf '%s\\n' "$TEST_APPLY_RUNS" ;;
-  'run list '*) [ "$TEST_LIST_EXIT" = 0 ] || exit "$TEST_LIST_EXIT"; printf '%s\\n' "$TEST_RUN_INFO" ;;
+  'run list '*)
+    # Plan runs: a JSON array (TEST_PLAN_RUNS, else the one TEST_RUN_INFO) through the real filter.
+    [ "$TEST_LIST_EXIT" = 0 ] || exit "$TEST_LIST_EXIT"
+    printf '%s' "${TEST_PLAN_RUNS:-[$TEST_RUN_INFO]}" | jq -r "$query" ;;
   'run view 45'[0-9]*)
     # Apply runs: real job JSON through the caller's own filter, so a broken filter fails.
     run_id=$3
     eval "jobs=\\${TEST_APPLY_JOBS_$run_id:-}"
     printf '%s' "${jobs:-{\\"jobs\\":[]\\}}" | jq -r "$query" ;;
-  'run view '*) [ "$TEST_VIEW_EXIT" = 0 ] || exit "$TEST_VIEW_EXIT"; printf '%s\\n' "$TEST_JOB_NAMES" ;;
+  'run view '*)
+    # Plan runs: TEST_PLAN_JOBS_<id>, else TEST_JOB_NAMES as successful jobs.
+    [ "$TEST_VIEW_EXIT" = 0 ] || exit "$TEST_VIEW_EXIT"
+    run_id=$3
+    eval "jobs=\\${TEST_PLAN_JOBS_$run_id:-}"
+    [ -n "$jobs" ] || jobs=$(printf '%s' "$TEST_JOB_NAMES" |
+      jq -Rn '{jobs: [inputs | select(length > 0) | {name: ., conclusion: "success"}]}')
+    printf '%s' "$jobs" | jq -r "$query" ;;
   *) exit 99 ;;
 esac
 ''')
@@ -217,3 +227,61 @@ esac
         subprocess.run(['git', 'switch', '-q', '-'], cwd=self.checkout, check=True)
         self.assert_every_member(1, **self.no_plan_run(
             TEST_APPLY_RUNS=f'456 {ahead}', TEST_APPLY_JOBS_456=self.all_leaves('success')))
+
+    def commit(self, message: str, *paths: str) -> str:
+        subprocess.run(['git', 'add', '-A', '--', *paths], cwd=self.checkout, check=True)
+        subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+                        'commit', '-qm', message], cwd=self.checkout, check=True)
+        return subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.checkout, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def plan_jobs(self, conclusion: str) -> str:
+        return json.dumps({'jobs': [{'name': f'plan-{leaf}', 'conclusion': conclusion}
+                                    for leaf in ('cloudflare', 'github', 'gcp')]})
+
+    def test_failed_leaf_job_in_a_covering_run_in_flight_is_red(self) -> None:
+        for conclusion in ('failure', 'timed_out', 'startup_failure'):
+            run = json.loads(self.environment['TEST_RUN_INFO'])
+            run['conclusion'] = ''
+            with self.subTest(conclusion=conclusion):
+                self.assert_every_member(1, TEST_RUN_INFO=json.dumps(run),
+                                         TEST_PLAN_JOBS_123=self.plan_jobs(conclusion),
+                                         TEST_APPLY_RUNS=f'456 {self.head}',
+                                         TEST_APPLY_JOBS_456=self.all_leaves('success'))
+
+    def test_older_failed_plan_run_is_not_hidden_by_a_newer_cancelled_one(self) -> None:
+        runs = [{'databaseId': 124, 'headSha': self.head, 'conclusion': 'cancelled', 'event': 'workflow_dispatch'},
+                {'databaseId': 123, 'headSha': self.head, 'conclusion': 'failure', 'event': 'pull_request'}]
+        self.assert_every_member(1, TEST_PLAN_RUNS=json.dumps(runs), TEST_APPLY_RUNS=f'456 {self.head}',
+                                 TEST_APPLY_JOBS_456=self.all_leaves('success'))
+        runs[0]['conclusion'] = 'success'
+        self.assert_every_member(0, TEST_PLAN_RUNS=json.dumps(runs))
+
+    def test_run_whose_leaf_files_differ_from_head_is_not_evidence(self) -> None:
+        # A merge that keeps the other parent's leaf files: `git log -1 -- <paths>` then follows
+        # that parent back past the commit the run used, so ancestry alone passes.
+        base = self.head
+        subprocess.run(['git', 'switch', '-qc', 'side'], cwd=self.checkout, check=True)
+        (self.checkout / 'notes.txt').write_text('unrelated\n')
+        self.commit('unrelated change', 'notes.txt')
+        subprocess.run(['git', 'switch', '-q', '-'], cwd=self.checkout, check=True)
+        changed = self.commit_leaf_change()
+        subprocess.run(['git', 'merge', '-q', '--no-ff', '--no-commit', 'side'], cwd=self.checkout, check=True)
+        subprocess.run(['git', 'checkout', base, '--', 'terraform'], cwd=self.checkout, check=True)
+        for provider_name in ('cloudflare', 'github', 'gcp'):
+            (self.checkout / f'terraform/{provider_name}/main.tf').unlink()
+        self.commit('merge side, keeping its leaf files', 'terraform')
+        plan_run = json.loads(self.environment['TEST_RUN_INFO'])
+        plan_run['headSha'] = changed
+        self.assert_every_member(1, TEST_RUN_INFO=json.dumps(plan_run))
+        self.assert_every_member(1, **self.no_plan_run(
+            TEST_APPLY_RUNS=f'456 {changed}', TEST_APPLY_JOBS_456=self.all_leaves('success')))
+
+    def test_destroy_helper_change_needs_newer_evidence(self) -> None:
+        older = self.head
+        helper = self.checkout / '.github/scripts/terraform-destroy.cjs'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('// helper\n')
+        self.commit('update the destroy helper', '.github/scripts')
+        self.assert_every_member(1, **self.no_plan_run(
+            TEST_APPLY_RUNS=f'456 {older}', TEST_APPLY_JOBS_456=self.all_leaves('success')))

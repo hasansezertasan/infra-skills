@@ -19,7 +19,7 @@ valid in them: the JSON manifests (`marketplace.json`, `plugin.json`),
 `config.md.example`, `decisions.md.example`, `steps.yaml`, shell checks
 (`apply-environment.sh`, `gcp-wif-literals.sh`, `secret-name.sh`, `credential-context.sh`,
 `gcp-wif-trust.sh`,
-`gha-apply-evidence.sh`, `gha-apply-gate.sh`, `gha-latest-runs.sh`, `hcp-apply-scope.sh`,
+`gha-plan-evidence.sh`, `gha-apply-gate.sh`, `gha-latest-runs.sh`, `hcp-apply-scope.sh`,
 `hcp-bootstrap-workspaces.sh`, `hcp-github-app.sh`, `hcp-current-plan.sh`, `leaf-cloud.sh`,
 `provider-requirements.sh`, `stale-apply-secrets.sh`, `status-check-context.sh`, `gha-provider-safety.sh`,
 `leaf-routing.sh`, `workflow-routing.sh`, `gha-workflows.sh`, `job-if.awk`, `state-transfer.sh`,
