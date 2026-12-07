@@ -22,6 +22,7 @@
     "skills/infra/references/checks/credential-context.sh",
     "skills/infra/references/checks/gcp-wif-literals.sh",
     "skills/infra/references/checks/gcp-wif-trust.sh",
+    "skills/infra/references/checks/gha-apply-evidence.sh",
     "skills/infra/references/checks/gha-apply-gate.sh",
     "skills/infra/references/checks/gha-latest-runs.sh",
     "skills/infra/references/checks/gha-provider-safety.sh",
