@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:9c8c17b25da9d8405921336e009ef36557f04fd49c37ec395ac723f4931bfec0",
+  "source_hash": "blake3:26acbc5bd30c37d2955921ab4a6376ee01909d145a1f38379fa4d8fc8c3c27c9",
   "outputs": {
     ".agents/plugins/marketplace.json": {
       "content_hash": "blake3:c9f5887398d8719835af830222d1d2197f73e2a8864b2e1e24d347e2d75b6b36",
@@ -71,7 +71,7 @@
       "mode": "0755"
     },
     "skills/infra/references/checks/gha-plan-evidence.sh": {
-      "content_hash": "blake3:c3d602da18d067cfcef0f4f873d02558653b34332d8e16a861adaa136efd9b28",
+      "content_hash": "blake3:7af5a5f4cbb88fd48744a594f6853cea0038db6b64f9cc4abf17b93daf03247c",
       "mode": "0644"
     },
     "skills/infra/references/checks/gha-provider-safety.sh": {
@@ -235,7 +235,7 @@
       "mode": "0644"
     },
     "skills/infra/references/object-storage.md": {
-      "content_hash": "blake3:5df613384f3104b79c8d9931696dd28f4d3704023ac28617fb25b8b44a2f1433",
+      "content_hash": "blake3:2e98eafcef853917bf91d034237079bfdb40cc07e58d1353ecf39a1c4730c5dd",
       "mode": "0644"
     },
     "skills/infra/references/operations.md": {

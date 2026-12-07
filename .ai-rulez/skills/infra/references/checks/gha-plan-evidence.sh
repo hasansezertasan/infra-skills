@@ -30,8 +30,9 @@
 #   0  the deciding plan-<leaf> or apply-<leaf> job succeeded
 #   1  it failed, or no run decides (none among the newest 10 plan runs on this branch
 #      and 100 apply runs on main), or GitHub has not registered terraform-apply.yml yet
-#   2  COULD NOT VERIFY - missing input, a gh read failed, or git could not compare
-#      (a shallow clone). Never evidence of a missing plan.
+#   2  COULD NOT VERIFY - missing input, a gh read failed, git could not compare (a
+#      shallow clone), or a plan run that failed is at a commit this checkout has not
+#      fetched. Never evidence of a missing plan.
 set -u
 
 cannot_verify() { echo "CANNOT VERIFY: $1" >&2; exit 2; }
@@ -93,6 +94,19 @@ for line in $plan_runs; do
   [ "$conclusion" = "$rest" ] && conclusion=''
   case $run_id in *[!0-9]*|'') cannot_verify "unreadable plan run: $line" ;; esac
   [ -n "$run_sha" ] && [ "$run_id" != "$line" ] || cannot_verify "unreadable plan run: $line"
+  if ! git --no-optional-locks cat-file -e "$run_sha^{commit}" 2>/dev/null; then
+    # Pushed since the last fetch: it may have HEAD's files, so a failure there cannot be
+    # skipped in favour of an older success. Anything else from it is not evidence.
+    case $conclusion in
+      failure|timed_out|startup_failure) job=$conclusion ;;
+      *) job=$(job_conclusion "$run_id" "plan-$leaf") || exit 2 ;;
+    esac
+    case $job in
+      failure|timed_out|startup_failure)
+        cannot_verify "plan run $run_id at unfetched $run_sha ended $job; fetch and re-check" ;;
+    esac
+    continue
+  fi
   covers "$run_sha" "$@" || continue
   case $conclusion in
     failure|timed_out|startup_failure)

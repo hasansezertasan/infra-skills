@@ -1,7 +1,7 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:5df613384f3104b79c8d9931696dd28f4d3704023ac28617fb25b8b44a2f1433
-Source-Hash: blake3:9c8c17b25da9d8405921336e009ef36557f04fd49c37ec395ac723f4931bfec0
+Content-Hash: blake3:2e98eafcef853917bf91d034237079bfdb40cc07e58d1353ecf39a1c4730c5dd
+Source-Hash: blake3:26acbc5bd30c37d2955921ab4a6376ee01909d145a1f38379fa4d8fc8c3c27c9
 Schema-Version: v1
 -->
 
@@ -142,7 +142,8 @@ A run covers HEAD only when its commit contains the newest relevant input commit
 the same relevant files as HEAD; ancestry alone is not enough after a merge. The newest
 covering plan run that finished decides ([plan evidence](checks/gha-plan-evidence.sh)).
 One in flight, cancelled, or that skipped this leaf decides nothing, unless its
-`plan-<leaf>` job already failed. When no plan run decides, as on `main` right after a
+`plan-<leaf>` job already failed. A failed run at a commit this checkout has not fetched
+is unknown until a fetch, never skipped. When no plan run decides, as on `main` right after a
 merge (a push runs `terraform-apply.yml`, not a plan), the newest finished `apply-<leaf>`
 job on `main` that covers HEAD decides instead, because every apply job plans first.
 A failed covering plan or a newer failed `apply-<leaf>` stays red; an older success never

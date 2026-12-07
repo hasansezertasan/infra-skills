@@ -285,3 +285,13 @@ esac
         self.commit('update the destroy helper', '.github/scripts')
         self.assert_every_member(1, **self.no_plan_run(
             TEST_APPLY_RUNS=f'456 {older}', TEST_APPLY_JOBS_456=self.all_leaves('success')))
+
+    def test_failed_plan_run_at_an_unfetched_commit_is_unknown(self) -> None:
+        older = {'databaseId': 123, 'headSha': self.head, 'conclusion': 'success', 'event': 'workflow_dispatch'}
+        for conclusion, jobs in (('failure', None), ('', 'failure')):
+            newer = {'databaseId': 124, 'headSha': 'e' * 40, 'conclusion': conclusion, 'event': 'workflow_dispatch'}
+            overrides = {'TEST_PLAN_RUNS': json.dumps([newer, older])}
+            if jobs:
+                overrides['TEST_PLAN_JOBS_124'] = self.plan_jobs(jobs)
+            with self.subTest(conclusion=conclusion, jobs=jobs):
+                self.assert_every_member(2, **overrides)
