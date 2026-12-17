@@ -4,9 +4,9 @@
   },
   "description": "Agent-first, human-in-the-loop workflows for infrastructure maintenance.",
   "devDependencies": {
-    "ai-rulez": "5.16.0",
+    "ai-rulez": "5.18.0",
     "markdownlint-cli2": "0.24.2",
-    "skills": "1.9.1"
+    "skills": "1.11.0"
   },
   "engines": {
     "node": ">=22"
